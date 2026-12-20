@@ -22,7 +22,9 @@ import { mountSatnogs } from './panels/satnogs.js';
 import { mountControl, tickControl } from './panels/control.js';
 import { mountRadio } from './panels/radio.js';
 import { mountTelemetry } from './panels/telemetry.js';
-import { mountSchedule } from './panels/schedule.js';
+// ?v= on this import too: Caddy sends no Cache-Control, so a browser can keep
+// serving an old schedule.js after main.js itself was re-fetched.
+import { mountSchedule } from './panels/schedule.js?v=20261220-sched-redesign';
 import { mountTheme } from './panels/theme.js';
 
 let orbit = null;

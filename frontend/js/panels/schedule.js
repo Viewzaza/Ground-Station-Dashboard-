@@ -5,7 +5,7 @@
    opened from a chip in the header. */
 
 import { api } from '../core/api.js';
-import { shortTime, shortDateTime } from '../core/format.js';
+import { shortTime, shortDateTime, pad2 } from '../core/format.js';
 
 const POLL_MS = 3000;
 // 25 minutes, not the 120s this was. A Station Schedule run now shells out to
@@ -24,6 +24,11 @@ let armedRealRunTimer = null;
 let autoRunCfg = null;         // the config as last loaded/saved
 let autoTimes = [];            // HH:MM chips, the editable copy
 let autoDirty = false;
+// The last run as last rendered, for the overview tiles, and how many of
+// its passes went to each satellite, for the priority rows.
+let lastRunData = null;
+let lastRunPassCount = new Map();
+let lastRunCountsKnown = false;
 // Network Campaign walks every candidate station's booking history one at a
 // time to stay polite to SatNOGS's rate limit - against real data (hundreds
 // of stations) that has taken several minutes in testing. A short timeout
@@ -248,12 +253,20 @@ async function loadLastRun() {
   }
 }
 
+/* Every render of the last run also refreshes the overview tiles, whichever
+   caller it came from (panel open, or RUN NOW's own polling). */
 function renderLastRun(run) {
+  lastRunData = run;
+  renderLastRunBody(run);
+  renderOverview();
+}
+
+function renderLastRunBody(run) {
   const box = document.getElementById('schedule-last-run');
   box.replaceChildren();
 
   if (!run || run.status === 'never_run') {
-    box.appendChild(note('no auto schedule has run yet'));
+    box.appendChild(note('No auto schedule has run yet.'));
     return;
   }
   // `running` is the live flag the route adds; the STORED result never says
@@ -263,7 +276,7 @@ function renderLastRun(run) {
   // POST response, which does use it.
   if (run.running || run.status === 'running') {
     box.appendChild(note(
-      run.progress ? `a run is in progress… ${run.progress}` : 'a run is in progress…',
+      run.progress ? `A run is in progress… ${run.progress}` : 'A run is in progress…',
     ));
     return;
   }
@@ -277,123 +290,385 @@ function renderLastRun(run) {
 
   box.appendChild(runBadge(run));
 
+  // One sentence with an actor, in place of the old dot-separated fragments.
+  // "Picked", not "booked": the badge above is the authority on what actually
+  // landed on the calendar.
+  const kept = run.already_scheduled || [];
+  const considered = run.considered || run.observations.length;
   const meta = document.createElement('p');
   meta.className = 'muted sched-meta';
-  const text = document.createElement('span');
-  const parts = [
-    `Generated ${shortTime(run.generated_utc, 'UTC')} UTC`,
-    // "selected", not "booked": the badge above is the authority on what
-    // actually landed on the calendar.
-    `${run.observations.length} of ${run.considered || run.observations.length} candidate pass(es) selected`,
-  ];
-  if (run.already_scheduled?.length) {
-    parts.push(`${run.already_scheduled.length} already on the calendar`);
-  }
-  if (run.run_duration_s) parts.push(`took ${Math.round(run.run_duration_s)}s`);
-  text.textContent = `${parts.join(' · ')} · `;
-  meta.appendChild(text);
+  meta.textContent = `The run at ${shortDateTime(run.generated_utc)} UTC`
+    + (run.run_duration_s ? ` took ${formatDuration(run.run_duration_s)} and` : '')
+    + ` picked ${run.observations.length} of ${plural(considered, 'possible pass', 'possible passes')}.`
+    + (kept.length ? ` It kept ${plural(kept.length, 'pass', 'passes')} booked earlier.` : '');
+  box.appendChild(meta);
 
+  // Notes are shown open, not behind a "2 warnings" toggle: one of them is
+  // usually the reason a satellite got nothing. The overview's link jumps here.
   const notices = run.notices || [];
   if (notices.length) {
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'sched-notices-toggle';
-    toggle.textContent = `${notices.length} warning${notices.length === 1 ? '' : 's'} ▾`;
-    const list = document.createElement('ul');
-    list.className = 'sched-notices';
-    list.id = nextDomId('sched-notices');
-    list.hidden = true;
-    toggle.setAttribute('aria-expanded', 'false');
-    toggle.setAttribute('aria-controls', list.id);
-    for (const n of notices) {
-      const li = document.createElement('li');
-      li.className = `sched-notice ${n.severity === 'error' ? 'error' : ''}`.trim();
-      li.textContent = n.message;
-      list.appendChild(li);
-    }
-    toggle.addEventListener('click', () => {
-      const showing = list.hidden;
-      list.hidden = !showing;
-      toggle.setAttribute('aria-expanded', String(showing));
-      toggle.textContent = `${notices.length} warning${notices.length === 1 ? '' : 's'} ${showing ? '▴' : '▾'}`;
-    });
-    meta.appendChild(toggle);
-    box.appendChild(meta);
-    box.appendChild(list);
-  } else {
-    const ok = document.createElement('span');
-    ok.className = 'sched-status-ok';
-    ok.textContent = 'OK';
-    meta.appendChild(ok);
-    box.appendChild(meta);
+    const head = document.createElement('p');
+    head.className = 'sched-attention-head';
+    head.id = 'schedule-attention';
+    head.tabIndex = -1;
+    head.textContent = notices.length === 1 ? '1 note from this run' : `${notices.length} notes from this run`;
+    box.appendChild(head);
+    appendNotices(box, notices);
   }
 
-  if (!run.observations.length) return;
-
-  const table = document.createElement('table');
-  table.className = 'sched-table';
-  const thead = document.createElement('thead');
-  thead.innerHTML = '<tr><th>Start UTC</th><th>Min</th><th>El</th><th>NORAD</th>'
-    + '<th>Satellite</th><th>MHz</th><th>Mode</th><th>Seen</th><th>Score</th></tr>';
-  table.appendChild(thead);
-
-  const tbody = document.createElement('tbody');
-  for (const o of run.observations) {
-    const tr = document.createElement('tr');
-    if (o.is_mission) tr.classList.add('mission');
-    for (const text of [
-      shortTime(o.start, 'UTC'),
-      String(Math.round(o.duration_s / 60)),
-      `${o.max_elevation_deg.toFixed(0)}°`,
-      String(o.norad_cat_id),
-      (o.is_mission ? '★ ' : '') + o.satellite,
-      (o.downlink_hz / 1e6).toFixed(3),
-      o.mode || '-',
-      String(o.observed_here),
-      o.score.toFixed(2),
-    ]) {
-      const td = document.createElement('td');
-      td.textContent = text;
-      tr.appendChild(td);
-    }
-    tbody.appendChild(tr);
-  }
-  table.appendChild(tbody);
-  box.appendChild(scrollableTable(
-    table,
-    `${run.booked_state === 'confirmed' ? 'Booked' : 'Planned'} observations, `
-    + `${run.observations.length} row(s)`));
-
-  if (run.already_scheduled?.length) {
-    // Kept visually apart rather than merged into the table above: the tool
-    // prints these with zeroed azimuth and elevation, so rendering them as if
-    // they were planned now would show a column of confident-looking 0°.
-    const already = document.createElement('p');
-    already.className = 'muted sched-meta';
-    already.textContent =
-      `${run.already_scheduled.length} pass(es) were already booked on this station `
-      + 'and were left alone.';
-    box.appendChild(already);
+  // The passes this run booked and the ones it left in place share one
+  // calendar, ordered by start and grouped by UTC day. Kept passes come from
+  // the tool with zeroed elevation, azimuth and downlink, so those cells show
+  // a dash rather than a confident-looking 0°.
+  const rows = [
+    ...run.observations.map((o) => ({ ...o, kept: false })),
+    ...kept.map((o) => ({ ...o, kept: true })),
+  ].sort((a, b) => new Date(a.start) - new Date(b.start));
+  if (rows.length) {
+    box.appendChild(scrollableTable(passTable(rows, run),
+      `Passes on the station calendar, ${rows.length} row(s)`, true));
   }
   appendLogDisclosure(box);
 }
 
+function passTable(rows, run) {
+  const now = Date.now();
+  const table = document.createElement('table');
+  table.className = 'sched-table sched-pass-table';
+  const thead = document.createElement('thead');
+  thead.innerHTML = '<tr><th scope="col">Start UTC</th><th scope="col">Satellite</th>'
+    + '<th scope="col">Peak</th><th scope="col">Length</th><th scope="col">Downlink</th>'
+    + '<th scope="col">Seen</th><th scope="col">Score</th><th scope="col">Status</th></tr>';
+  table.appendChild(thead);
+
+  const tbody = document.createElement('tbody');
+  const nextIdx = rows.findIndex((o) => new Date(o.start) > now);
+  let day = null;
+  rows.forEach((o, idx) => {
+    const start = new Date(o.start);
+    const end = o.end ? new Date(o.end) : new Date(start.getTime() + (o.duration_s || 0) * 1000);
+    const key = utcDayKey(start);
+    if (key !== day) {
+      day = key;
+      const dayRow = document.createElement('tr');
+      dayRow.className = 'sched-day-row';
+      const th = document.createElement('th');
+      th.colSpan = 8;
+      th.scope = 'colgroup';
+      th.textContent = dayLabel(start, now);
+      dayRow.appendChild(th);
+      tbody.appendChild(dayRow);
+    }
+
+    const tr = document.createElement('tr');
+    if (o.is_mission) tr.classList.add('mission');
+    let status;
+    if (end <= now) {
+      status = ['Done', 'done'];
+      tr.classList.add('is-past');
+    } else if (start <= now) {
+      status = ['On now', 'now'];
+      tr.classList.add('is-now');
+    } else if (idx === nextIdx) {
+      status = [`Next · ${relTime(start, now)}`, 'next'];
+      tr.classList.add('is-next');
+    } else if (o.kept) {
+      status = ['Booked earlier', 'kept'];
+    } else if (run.booked_state === 'confirmed') {
+      status = ['Booked', 'booked'];
+    } else {
+      status = ['Planned', 'planned'];
+    }
+
+    const sat = document.createElement('td');
+    sat.textContent = (o.is_mission ? '★ ' : '') + (o.satellite || `NORAD ${o.norad_cat_id}`);
+    const norad = document.createElement('span');
+    norad.className = 'sched-norad';
+    norad.textContent = String(o.norad_cat_id);
+    sat.appendChild(norad);
+
+    const dash = (cond, text) => {
+      const td = document.createElement('td');
+      if (cond) { td.textContent = '—'; td.className = 'sched-dim'; } else td.textContent = text;
+      return td;
+    };
+    const st = document.createElement('td');
+    const chip = document.createElement('span');
+    chip.className = `sched-st ${status[1]}`;
+    chip.textContent = status[0];
+    st.appendChild(chip);
+
+    const tdStart = document.createElement('td');
+    tdStart.textContent = shortTime(o.start, 'UTC');
+    const tdLen = document.createElement('td');
+    tdLen.textContent = `${Math.round((o.duration_s || 0) / 60)} min`;
+
+    tr.append(
+      tdStart,
+      sat,
+      dash(o.kept || !o.max_elevation_deg, `${(o.max_elevation_deg || 0).toFixed(0)}°`),
+      tdLen,
+      dash(o.kept || !o.downlink_hz, `${(o.downlink_hz / 1e6).toFixed(3)} ${o.mode || ''}`.trim()),
+      dash(o.kept, String(o.observed_here ?? 0)),
+      dash(o.kept, (o.score ?? 0).toFixed(2)),
+      st,
+    );
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  return table;
+}
+
+/* ── overview tiles ──────────────────────────────────────────────────────────
+   Next pass, auto run, last run: the three questions an operator opens this
+   sheet to answer. Built from the last run and the SAVED config (autoRunCfg),
+   never from unsaved form edits. */
+function renderOverview() {
+  const box = document.getElementById('schedule-overview');
+  if (!box) return;
+  box.replaceChildren(nextPassTile(), autoRunTile(), lastRunTile());
+}
+
+function tile(label, extra = null) {
+  const t = document.createElement('div');
+  t.className = 'sched-tile';
+  const head = document.createElement('span');
+  head.className = 'sched-tile-label';
+  const text = document.createElement('span');
+  text.textContent = label;
+  head.appendChild(text);
+  if (extra) head.appendChild(extra);
+  t.appendChild(head);
+  return t;
+}
+
+function tileLine(cls, text) {
+  const line = document.createElement('span');
+  line.className = cls;
+  line.textContent = text;
+  return line;
+}
+
+function nextPassTile() {
+  const t = tile('Next pass');
+  const run = lastRunData;
+  if (run?.running || run?.status === 'running') {
+    t.append(tileLine('sched-tile-main', '—'), tileLine('sched-tile-note', 'A run is in progress.'));
+    return t;
+  }
+  if (!run || run.status === 'never_run' || run.status === 'error') {
+    t.append(tileLine('sched-tile-main', '—'),
+      tileLine('sched-tile-note', 'No completed run has planned passes yet.'));
+    return t;
+  }
+  const now = Date.now();
+  const upcoming = [
+    ...(run.observations || []).map((o) => ({ ...o, kept: false })),
+    ...(run.already_scheduled || []).map((o) => ({ ...o, kept: true })),
+  ].filter((o) => new Date(o.end || o.start) > now)
+    .sort((a, b) => new Date(a.start) - new Date(b.start));
+  const o = upcoming[0];
+  if (!o) {
+    t.append(tileLine('sched-tile-main', 'Nothing booked'),
+      tileLine('sched-tile-note', 'The last run left no future passes on the calendar.'));
+    return t;
+  }
+  const start = new Date(o.start);
+  const tz = autoRunCfg?.timezone;
+  t.append(
+    tileLine('sched-tile-main', (o.is_mission ? '★ ' : '') + (o.satellite || `NORAD ${o.norad_cat_id}`)),
+    tileLine('sched-tile-sub mono',
+      `${shortTime(o.start, 'UTC')} UTC · ${start <= now ? 'on now' : relTime(start, now)}`),
+  );
+  const facts = [];
+  if (tz) facts.push(`${shortTime(o.start, tz)} ${tzCity(tz)}`);
+  if (!o.kept && o.max_elevation_deg) facts.push(`Peak ${o.max_elevation_deg.toFixed(0)}°`);
+  if (o.duration_s) facts.push(`${Math.round(o.duration_s / 60)} min`);
+  if (!o.kept && o.downlink_hz) facts.push(`${(o.downlink_hz / 1e6).toFixed(3)} MHz ${o.mode || ''}`.trim());
+  if (facts.length) t.append(tileLine('sched-tile-note', facts.join(' · ')));
+  return t;
+}
+
+function autoRunTile() {
+  const cfg = autoRunCfg;
+  const on = !!cfg?.auto_run_enabled;
+  let chip = null;
+  if (cfg) {
+    chip = document.createElement('span');
+    chip.className = `sched-onoff${on ? ' on' : ''}`;
+    chip.textContent = on ? 'On' : 'Off';
+  }
+  const t = tile('Auto run', chip);
+  if (!cfg) {
+    t.append(tileLine('sched-tile-main', '—'), tileLine('sched-tile-note', 'Loading the timer settings…'));
+    return t;
+  }
+  const where = stationPhrase(cfg);
+  const nextIso = on ? (cfg.auto_run_next_utc || lastRunData?.auto_run_next_utc) : null;
+  if (!nextIso) {
+    t.append(
+      tileLine('sched-tile-main', on ? 'No time set' : 'Off'),
+      tileLine('sched-tile-note', on
+        ? 'Add a run time under Auto run.'
+        : 'Nothing books on a timer. Turn it on under Auto run.'),
+    );
+    return t;
+  }
+  const tz = cfg.timezone;
+  t.append(
+    tileLine('sched-tile-main mono', `${shortTime(nextIso, 'UTC')} UTC`),
+    tileLine('sched-tile-sub',
+      [tz ? `${shortTime(nextIso, tz)} ${tzCity(tz)}` : null, relTime(new Date(nextIso))]
+        .filter(Boolean).join(' · ')),
+    tileLine('sched-tile-note', cfg.auto_run_chain_campaign
+      ? `Books passes on ${where}, then books KNACKSAT-2 on community stations.`
+      : `Books passes on ${where}.`),
+  );
+  return t;
+}
+
+function lastRunTile() {
+  const run = lastRunData;
+  if (!run || run.status === 'never_run') {
+    const t = tile('Last run');
+    t.append(tileLine('sched-tile-main', '—'), tileLine('sched-tile-note', 'No auto schedule has run yet.'));
+    return t;
+  }
+  if (run.running || run.status === 'running') {
+    const t = tile('Last run');
+    t.append(tileLine('sched-tile-main warn', 'Running…'),
+      tileLine('sched-tile-note', run.progress || 'The scheduler is working.'));
+    return t;
+  }
+  const t = tile(`Last run · ${shortDateTime(run.generated_utc)} UTC`);
+  let main;
+  let cls;
+  if (run.status === 'error') {
+    main = run.booked_state === 'unconfirmed' ? 'Interrupted' : 'Failed';
+    cls = 'bad';
+  } else if (run.booked_state === 'confirmed') {
+    main = `${run.booked} of ${run.planned} booked`;
+    cls = 'ok';
+  } else if (run.booked_state === 'partial') {
+    main = `${run.booked} of ${run.planned} confirmed`;
+    cls = 'warn';
+  } else {
+    main = `${run.planned} planned · ${run.booked_state || 'unknown'}`;
+    cls = 'bad';
+  }
+  t.append(tileLine(`sched-tile-main ${cls}`, main));
+  if (run.status === 'error') {
+    t.append(tileLine('sched-tile-note', run.booked_state === 'unconfirmed'
+      ? 'Check network.satnogs.org before you run again.'
+      : 'The run output below says why.'));
+  } else {
+    const kept = run.already_scheduled?.length || 0;
+    t.append(tileLine('sched-tile-note',
+      `Picked from ${plural(run.considered || 0, 'possible pass', 'possible passes')}`
+      + (run.run_duration_s ? ` in ${formatDuration(run.run_duration_s)}` : '') + '.'
+      + (kept ? ` Kept ${plural(kept, 'pass', 'passes')} booked earlier.` : '')));
+  }
+  const n = run.notices?.length || 0;
+  if (n) {
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'sched-tile-link';
+    link.textContent = n === 1 ? 'Read 1 note' : `Read ${n} notes`;
+    link.addEventListener('click', () => {
+      const target = document.getElementById('schedule-attention');
+      if (!target) return;
+      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      target.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+      target.focus({ preventScroll: true });
+    });
+    t.append(link);
+  }
+  return t;
+}
+
+/* ── small formatters for the redesign ─────────────────────────────────────── */
+function utcDayKey(d) {
+  return d.toISOString().slice(0, 10);
+}
+
+function dayLabel(d, now = Date.now()) {
+  const key = utcDayKey(d);
+  const rel = key === utcDayKey(new Date(now)) ? 'Today'
+    : key === utcDayKey(new Date(now + 86_400_000)) ? 'Tomorrow'
+    : key === utcDayKey(new Date(now - 86_400_000)) ? 'Yesterday'
+    : null;
+  const name = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC',
+  }).format(d).replace(',', '');
+  return rel ? `${rel} · ${name}` : name;
+}
+
+function relTime(when, now = Date.now()) {
+  const mins = Math.round((when - now) / 60000);
+  if (mins <= 0) return 'due now';
+  if (mins < 60) return `in ${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? `in ${h} h ${m} min` : `in ${h} h`;
+}
+
+function formatDuration(seconds) {
+  return seconds < 90 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`;
+}
+
+function plural(n, one, many) {
+  return `${Number(n).toLocaleString('en-US')} ${n === 1 ? one : many}`;
+}
+
+/* "Asia/Bangkok" -> "Bangkok": the auto-run times are wall-clock times in
+   GS_TIMEZONE, and every other time on this sheet is UTC, so both get named. */
+function tzCity(tz) {
+  return tz ? tz.split('/').pop().replace(/_/g, ' ') : 'local';
+}
+
+function stationPhrase(cfg = autoRunCfg) {
+  const id = configStationId || cfg?.station_id;
+  return id ? `station ${id}` : 'this station';
+}
+
+/* HH:MM in `tz` today -> HH:MM UTC, or null when the zone is unknown. Uses the
+   zone's offset right now, which is exact for zones without daylight saving
+   (Asia/Bangkok) and right on all but the change-over days elsewhere. */
+function zoneTimeToUtc(hhmm, tz) {
+  if (!tz) return null;
+  try {
+    const [h, m] = hhmm.split(':').map(Number);
+    const nowMin = Math.floor(Date.now() / 60000) * 60000;
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit',
+    }).formatToParts(new Date(nowMin)).map((part) => [part.type, part.value]));
+    const wall = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute);
+    const offset = Math.round((wall - nowMin) / 60000);
+    let mins = (h * 60 + m - offset) % 1440;
+    if (mins < 0) mins += 1440;
+    return `${pad2(Math.floor(mins / 60))}:${pad2(mins % 60)}`;
+  } catch {
+    return null;
+  }
+}
+
 /* How this run ended, said before anything else: "7 observations" means
-   different things depending on whether they are on the calendar. */
+   different things depending on whether they are on the calendar. A booking
+   that landed is --ok; partial is --warn; failed or unknown stays --bad. */
 function runBadge(run) {
   const badge = document.createElement('span');
   badge.className = 'sched-run-trigger';
-  if (run.trigger === 'auto') badge.classList.add('manual');
 
   if (run.status === 'error') {
     badge.classList.add('danger');
     badge.textContent = run.booked_state === 'unconfirmed'
       ? 'RUN INTERRUPTED · CHECK SATNOGS' : 'RUN FAILED';
   } else if (run.booked_state === 'confirmed') {
-    badge.classList.add('danger');
-    badge.textContent = `BOOKED ${run.booked} of ${run.planned}`;
+    badge.classList.add('ok');
+    badge.textContent = `BOOKED ${run.booked} OF ${run.planned}`;
   } else if (run.booked_state === 'partial') {
-    badge.classList.add('danger');
+    badge.classList.add('warn');
     badge.textContent = `PLANNED ${run.planned} · CONFIRMED ${run.booked}`;
   } else {
     badge.classList.add('danger');
@@ -405,7 +680,7 @@ function runBadge(run) {
   if (run.trigger === 'auto') {
     const who = document.createElement('span');
     who.className = 'hint';
-    who.textContent = ' fired by the auto-run timer';
+    who.textContent = ' started by the auto-run timer';
     wrap.appendChild(who);
   }
   return wrap;
@@ -461,13 +736,14 @@ function appendNotices(box, notices) {
 /* Both tabs' tables get the same treatment now: a bounded, keyboard-reachable
    scroll region with a sticky header, rather than one tab scrolling its table
    and the other growing the modal until rows fall off the bottom. */
-function scrollableTable(table, label) {
+function scrollableTable(table, label, full = false) {
   const wrap = document.createElement('div');
-  wrap.className = 'sched-table-wrap';
+  wrap.className = full ? 'sched-table-wrap is-full' : 'sched-table-wrap';
   // Focusable so the region can be scrolled from the keyboard — a div with
   // overflow is not in the tab order by default in every browser, and these
-  // lists routinely run past their 280px window.
-  wrap.tabIndex = 0;
+  // lists routinely run past their 280px window. A full-height table does not
+  // scroll on its own (the tab panel does), so it is no tab stop.
+  if (!full) wrap.tabIndex = 0;
   wrap.setAttribute('role', 'group');
   wrap.setAttribute('aria-label', label);
   wrap.appendChild(table);
@@ -564,6 +840,7 @@ async function startRun() {
       // triggered from somewhere else.
       if (run && !run.running) {
         renderLastRun(run);
+        noteRunWarnings(run);
         return;
       }
       if (run?.progress) btn.textContent = shorten(run.progress);
@@ -647,9 +924,9 @@ async function loadPriorities() {
 function renderPriorities() {
   const ul = document.getElementById('schedule-priorities');
 
-  // The <ul> is not the scroll container - .schedule-section is, via its own
-  // overflow-y: auto. Saving ul.scrollTop would always read 0.
-  const scroller = ul.closest('.schedule-section') || ul;
+  // The <ul> is not the scroll container - the tab panel is (schedule.css).
+  // Saving ul.scrollTop would always read 0.
+  const scroller = ul.closest('[role="tabpanel"]') || ul;
   const active = document.activeElement;
   const activeRow = active?.closest?.('.sched-prio-row');
   const keep = activeRow
@@ -745,10 +1022,11 @@ function renderPriorityRows(ul) {
     const runWarning = runWarningsByNorad.get(p.norad_cat_id);
     if (runWarning) {
       const flag = document.createElement('span');
-      // Reuses the existing dead-transmitter tag rather than inventing a
-      // second warning vocabulary for the same row.
-      flag.className = 'rx-tag dead';
-      flag.textContent = 'LAST RUN';
+      // --warn, not the dead-transmitter --bad: the satellite is fine, the
+      // last run could not use it. The full note is in the title and in the
+      // run's notes above.
+      flag.className = 'sched-prio-flag';
+      flag.textContent = /no pass was selected/i.test(runWarning) ? 'NO PASSES' : 'SEE NOTE';
       flag.title = runWarning;
       name.appendChild(document.createTextNode(' '));
       name.appendChild(flag);
@@ -757,6 +1035,16 @@ function renderPriorityRows(ul) {
     const norad = document.createElement('span');
     norad.className = 'sched-prio-norad';
     norad.textContent = `NORAD ${p.norad_cat_id}`;
+    // How many of this satellite's passes the last run left on the station
+    // calendar, so "why do I never get it" is answered on the row itself.
+    const passes = lastRunCountsKnown ? (lastRunPassCount.get(p.norad_cat_id) || 0) : null;
+    if (passes !== null) {
+      const count = document.createElement('span');
+      count.className = passes === 0 ? 'sched-prio-runcount zero' : 'sched-prio-runcount';
+      count.textContent = passes === 0 ? ' · none on the calendar'
+        : ` · ${passes} on the calendar`;
+      norad.appendChild(count);
+    }
     info.append(name, norad, buildTxControl(p));
 
     const mode = document.createElement('button');
@@ -766,8 +1054,8 @@ function renderPriorityRows(ul) {
     if (isManual) mode.classList.add('is-manual');
     mode.textContent = isManual ? 'MANUAL' : 'AUTO';
     mode.title = isManual
-      ? 'weight is pinned — reordering other rows will not change it'
-      : 'weight follows list position — dragging any row recomputes it';
+      ? 'Pinned weight. Reordering other rows leaves it as set.'
+      : 'Weight comes from list position. Drag a row to change it.';
     mode.addEventListener('click', () => {
       priorities[i].mode = isManual ? 'auto' : 'manual';
       markPrioritiesDirty();
@@ -1159,9 +1447,9 @@ async function loadConfig() {
     const cfg = await api.scheduleConfig();
     document.getElementById('schedule-cfg-station').value = cfg.station_id || '';
     document.getElementById('schedule-cfg-token').placeholder =
-      cfg.db_token_set ? 'saved (hidden) — leave blank to keep' : 'unchanged';
+      cfg.db_token_set ? 'Saved. Leave blank to keep it.' : 'unchanged';
     document.getElementById('schedule-cfg-network-token').placeholder =
-      cfg.network_token_set ? 'saved (hidden) — leave blank to keep' : 'unchanged';
+      cfg.network_token_set ? 'Saved. Leave blank to keep it.' : 'unchanged';
     configStationId = cfg.station_id || null;
     const maxTotalInput = document.getElementById('campaign-max-total');
     campaignSavedTotal = Number(cfg.campaign_max_total) || 150;
@@ -1229,14 +1517,7 @@ function mountAutoRun() {
                     'schedule-opt-onlyprio']) {
     document.getElementById(id).addEventListener('input', () => { autoDirty = true; });
   }
-  const toggle = document.getElementById('schedule-runopts-toggle');
-  const box = document.getElementById('schedule-runopts');
-  toggle.addEventListener('click', () => {
-    const showing = box.hidden;
-    box.hidden = !showing;
-    toggle.setAttribute('aria-expanded', String(showing));
-    toggle.textContent = `Run options ${showing ? '▴' : '▾'}`;
-  });
+  // Run rules are always shown now; there is no disclosure to wire up.
 }
 
 function renderAutoRun(cfg, { keepEdits = false } = {}) {
@@ -1247,6 +1528,7 @@ function renderAutoRun(cfg, { keepEdits = false } = {}) {
   if (keepEdits && autoDirty) {
     autoRunCfg = { ...cfg, ...pendingAutoRunEdits() };
     paintAutoRun();
+    renderOverview();
     return;
   }
   autoRunCfg = cfg;
@@ -1260,6 +1542,7 @@ function renderAutoRun(cfg, { keepEdits = false } = {}) {
   document.getElementById('schedule-opt-maxobs').value = cfg.max_observation_minutes ?? 30;
   document.getElementById('schedule-opt-onlyprio').checked = cfg.only_priority !== false;
   paintAutoRun();
+  renderOverview();
 }
 
 /* The parts of the form the operator has changed but not saved. */
@@ -1297,10 +1580,14 @@ function paintAutoRun() {
   const note = document.getElementById('schedule-runopts-note');
   const culmination = document.getElementById('schedule-opt-culmination').value;
   note.textContent =
-    `Min culmination ${culmination}° replaces the station's own published minimum, `
-    + 'not adds to it - so a lower value accepts grazing passes the station would '
-    + 'normally skip. If the station marks that limit as hard, SatNOGS keeps the '
-    + 'higher of the two and this value is ignored.';
+    `${culmination}° replaces the station's own published minimum. Set it lower to `
+    + 'accept grazing passes the station would skip. If the station marks its limit '
+    + 'as hard, SatNOGS keeps the higher of the two.';
+
+  const tz = cfg.timezone;
+  document.getElementById('schedule-auto-tz').textContent = tz
+    ? `Times in ${tzCity(tz)} (${tz}), with UTC beside each.`
+    : 'Times in the station time zone.';
 
   document.getElementById('auto-run-chain-row').hidden = !chainCampaignSupported();
 
@@ -1310,9 +1597,8 @@ function paintAutoRun() {
     // line that warns about unattended booking has to say so too.
     status.textContent = chainCampaignSupported()
       && document.getElementById('auto-run-chain-campaign').checked
-      ? 'Unattended runs will BOOK real observations - on this station, then '
-        + 'KNACKSAT-2 on community stations worldwide.'
-      : 'Unattended runs will BOOK real observations.';
+      ? `Each run books passes on ${stationPhrase(cfg)}, then books KNACKSAT-2 on community stations.`
+      : `Each run books passes on ${stationPhrase(cfg)}.`;
     status.classList.add('sched-status-danger');
   } else {
     status.textContent = autoDirty ? 'unsaved changes' : '';
@@ -1326,7 +1612,7 @@ function renderTimeChips() {
   if (!autoTimes.length) {
     const li = document.createElement('li');
     li.className = 'muted';
-    li.textContent = 'no times set — auto run will never fire';
+    li.textContent = 'No times set. Auto run stays idle until you add one.';
     ul.appendChild(li);
     return;
   }
@@ -1335,6 +1621,10 @@ function renderTimeChips() {
     li.className = 'sched-time-chip';
     const label = document.createElement('span');
     label.textContent = time;
+    const utc = zoneTimeToUtc(time, autoRunCfg?.timezone);
+    const utcLabel = document.createElement('span');
+    utcLabel.className = 'sched-chip-utc';
+    if (utc) utcLabel.textContent = `${utc} UTC`;
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'sched-chip-x';
@@ -1345,7 +1635,7 @@ function renderTimeChips() {
       autoDirty = true;
       paintAutoRun();
     });
-    li.append(label, remove);
+    li.append(label, ...(utc ? [utcLabel] : []), remove);
     ul.appendChild(li);
   }
 }
@@ -1413,7 +1703,7 @@ async function saveAutoRun() {
     status.textContent = `could not save: ${err}`;
   } finally {
     btn.disabled = false;
-    btn.textContent = 'SAVE';
+    btn.textContent = 'SAVE AUTO RUN';
   }
 }
 
@@ -1491,7 +1781,7 @@ function chainCampaignConsentText() {
     + 'without asking" in the Network Campaign tab is off.'
     + (autoRunOff ? ' Auto run itself is off, so nothing fires until it is enabled.' : '')
     + '\n\nThese are other operators\' ground stations, and accepted bookings cannot '
-    + 'be undone from this dashboard. Nothing changes until you press SAVE.';
+    + 'be undone from this dashboard. Nothing changes until you press SAVE AUTO RUN.';
 }
 
 /* NORAD -> the last run's complaint about it.
@@ -1505,6 +1795,16 @@ let runWarningsByNorad = new Map();
 
 function noteRunWarnings(run) {
   runWarningsByNorad = new Map();
+  lastRunPassCount = new Map();
+  lastRunCountsKnown = !!run && !run.running && run.status !== 'running'
+    && run.status !== 'error' && run.status !== 'never_run';
+  if (lastRunCountsKnown) {
+    // New picks and passes kept from earlier runs alike: both are on the
+    // station calendar, and the calendar table shows both.
+    for (const o of [...(run.observations || []), ...(run.already_scheduled || [])]) {
+      lastRunPassCount.set(o.norad_cat_id, (lastRunPassCount.get(o.norad_cat_id) || 0) + 1);
+    }
+  }
   for (const notice of run?.notices || []) {
     // The messages name their satellite as "NORAD 12345 ..." - produced by
     // this backend, and the id is the first number in them.
@@ -1524,11 +1824,9 @@ function renderNextAutoRun(iso) {
     return;
   }
   const when = new Date(iso);
-  const mins = Math.round((when - Date.now()) / 60000);
-  const rel = mins <= 0 ? 'due now'
-    : mins < 60 ? `in ${mins} min`
-    : `in ${Math.floor(mins / 60)} h ${mins % 60} m`;
-  line.textContent = `Next auto run: ${shortDateTime(iso)} (${rel})`;
+  const tz = autoRunCfg?.timezone;
+  const local = tz ? ` · ${shortTime(iso, tz)} ${tzCity(tz)}` : '';
+  line.textContent = `Next run ${shortDateTime(iso)} UTC${local} · ${relTime(when)}`;
   line.hidden = false;
 }
 
@@ -1906,8 +2204,8 @@ function transmitterChips(rows) {
    different switches, so the history must say which one to turn off. An
    unknown trigger keeps the old fallback: MANUAL, unstyled. */
 const CAMPAIGN_TRIGGER_TAGS = {
-  auto: { label: 'AUTO', cls: '', title: 'fired by the Network Campaign timer' },
-  chained: { label: 'AUTO-RUN CHAIN', cls: '', title: 'booked right after a Station Schedule auto-run' },
+  auto: { label: 'CAMPAIGN TIMER', cls: '', title: 'Started by the Network Campaign timer' },
+  chained: { label: 'AFTER AUTO RUN', cls: '', title: 'Booked right after a Station Schedule auto run' },
   manual: { label: 'MANUAL', cls: 'manual', title: '' },
 };
 
@@ -2749,7 +3047,7 @@ function paintCampaignReach() {
    and the holds compare against the preset - the numbers that were agreed. */
 async function runCampaignOneClick({ preset = null } = {}) {
   const btn = document.getElementById(preset ? 'campaign-max-coverage' : 'campaign-oneclick-btn');
-  const idleLabel = preset ? 'MAX COVERAGE' : 'BOOK WORLDWIDE — ONE CLICK';
+  const idleLabel = preset ? 'MAX COVERAGE' : 'PREVIEW AND BOOK IN ONE STEP';
   const box = document.getElementById('campaign-preview-result');
   if (campaignOneClickBusy) return;
 
@@ -2763,9 +3061,9 @@ async function runCampaignOneClick({ preset = null } = {}) {
   // flight: the saved caps would then no longer be the ones on screen.
   if (campaignConfigDirty) {
     box.prepend(alertNote(
-      'The booking caps have unsaved changes. Press SAVE first — one-click books '
-      + 'using the SAVED caps, so the numbers it asks you to confirm must be the '
-      + 'saved ones. Nothing was started.'));
+      'The booking limits have unsaved changes, so nothing started. Press SAVE LIMITS '
+      + 'first: one-step booking uses the saved limits, and the numbers it asks you '
+      + 'to confirm must match them.'));
     announceCampaign('One-click not started: save the caps first.');
     return;
   }
@@ -3022,7 +3320,7 @@ async function runCampaignMaxCoverage() {
     box.prepend(alertNote(
       `MAX COVERAGE not started — its settings could not be saved (${saved?.error || 'unknown error'}). `
       + 'Nothing was previewed or booked. The controls above show the MAX COVERAGE '
-      + 'values, NOT saved: press SAVE to retry, or reopen the panel to go back to '
+      + 'values, NOT saved: press SAVE LIMITS to retry, or reopen the panel to go back to '
       + 'the saved ones.', 'error'));
     announceCampaign('MAX COVERAGE not started: its settings could not be saved. Nothing booked.');
     return;
@@ -3460,27 +3758,63 @@ async function loadCampaignHistory() {
   }
 }
 
+/* Result words for the history's raw status codes. */
+const HISTORY_STATUS = {
+  ok: ['Done', ''],
+  ok_with_warnings: ['Done with warnings', 'sched-cell-warn'],
+  blocked: ['Blocked, nothing sent', 'sched-cell-bad'],
+  error: ['Error', 'sched-cell-bad'],
+};
+const HISTORY_PAGE = 25;
+let historyShowAll = false;
+
 function renderCampaignHistory(history) {
   const box = document.getElementById('campaign-history');
   box.replaceChildren();
   if (!history.length) {
-    box.appendChild(note('no runs yet'));
+    box.appendChild(note('No runs yet.'));
     return;
   }
+
+  // Newest first. Back-to-back blocked runs from the same trigger fold into
+  // one row: a station outage used to fill the table with identical zeroes.
+  const rows = [];
+  for (const run of history.slice().reverse()) {
+    const prev = rows[rows.length - 1];
+    if (prev && run.status === 'blocked' && prev.status === 'blocked' && prev.trigger === run.trigger) {
+      prev.count += 1;
+      prev.oldest = run.generated_utc;
+      continue;
+    }
+    rows.push({ ...run, count: 1, oldest: run.generated_utc });
+  }
+  const shown = historyShowAll ? rows : rows.slice(0, HISTORY_PAGE);
+
   const table = document.createElement('table');
   table.className = 'sched-table';
   const thead = document.createElement('thead');
-  thead.innerHTML = '<tr><th>Time UTC</th><th>Trigger</th><th>Booked</th><th>Stations</th>'
-    + '<th>Rejected</th><th>Rounds</th><th>Status</th></tr>';
+  thead.innerHTML = '<tr><th scope="col">When UTC</th><th scope="col">Trigger</th>'
+    + '<th scope="col">Booked</th><th scope="col">Stations</th><th scope="col">Rejected</th>'
+    + '<th scope="col">Rounds</th><th scope="col">Result</th></tr>';
   table.appendChild(thead);
   const tbody = document.createElement('tbody');
-  for (const run of history.slice().reverse()) {
+  for (const run of shown) {
     const tr = document.createElement('tr');
 
+    // The date, not just the clock: the history spans weeks.
     const tdTime = document.createElement('td');
-    tdTime.textContent = run.generated_utc ? shortTime(run.generated_utc, 'UTC') : '—';
+    if (!run.generated_utc) {
+      tdTime.textContent = '—';
+    } else if (run.count > 1 && run.oldest) {
+      const sameDay = utcDayKey(new Date(run.oldest)) === utcDayKey(new Date(run.generated_utc));
+      tdTime.textContent = `${shortDateTime(run.oldest)} to `
+        + (sameDay ? shortTime(run.generated_utc, 'UTC') : shortDateTime(run.generated_utc));
+    } else {
+      tdTime.textContent = shortDateTime(run.generated_utc);
+    }
     const tdTrigger = document.createElement('td');
     tdTrigger.appendChild(campaignTriggerTag(run.trigger));
+    if (run.count > 1) tdTrigger.appendChild(document.createTextNode(` × ${run.count}`));
     const tdBooked = document.createElement('td');
     tdBooked.textContent = String(run.accepted ?? 0);
     // Breadth, next to depth: 600 booked on 220 stations and 600 on 120 are
@@ -3496,17 +3830,30 @@ function renderCampaignHistory(history) {
     const tdRounds = document.createElement('td');
     tdRounds.textContent = String(run.rounds ?? 1);
     const tdStatus = document.createElement('td');
-    tdStatus.textContent = run.status || '—';
-    // "blocked" in red with "error": both are runs that booked nothing for a
-    // reason that has to be fixed first (here, our station being offline),
-    // not a quiet run that found nothing to book.
-    if (run.status === 'error' || run.status === 'blocked') tdStatus.className = 'sched-cell-bad';
+    const [label, cls] = HISTORY_STATUS[run.status] || [run.status || '—', ''];
+    tdStatus.textContent = run.status === 'blocked' && run.count > 1
+      ? `Blocked ${run.count} times, nothing sent` : label;
+    if (cls) tdStatus.className = cls;
+    if (run.status === 'blocked') {
+      tdStatus.title = 'The backend blocked this submit before anything was sent. '
+        + 'History entries keep no reason.';
+    }
 
     tr.append(tdTime, tdTrigger, tdBooked, tdStations, tdRejected, tdRounds, tdStatus);
     tbody.appendChild(tr);
   }
   table.appendChild(tbody);
-  // The backend keeps up to 200 runs; without a bounded scroll region this
-  // table alone could push everything else out of the card.
-  box.appendChild(scrollableTable(table, `Campaign run history, ${history.length} run(s)`));
+  box.appendChild(scrollableTable(table, `Campaign run history, ${shown.length} of ${rows.length} row(s)`, true));
+
+  if (rows.length > HISTORY_PAGE) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'btn btn-quiet sched-history-more';
+    more.textContent = historyShowAll ? `SHOW THE LATEST ${HISTORY_PAGE}` : `SHOW ALL ${rows.length} ROWS`;
+    more.addEventListener('click', () => {
+      historyShowAll = !historyShowAll;
+      renderCampaignHistory(history);
+    });
+    box.appendChild(more);
+  }
 }

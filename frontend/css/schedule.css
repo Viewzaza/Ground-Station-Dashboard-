@@ -46,8 +46,11 @@
   border-top: 2px solid var(--track);
   border-radius: var(--radius);
   box-shadow: var(--elev-hi), var(--shadow-pop);
-  width: min(760px, 100%);
-  max-height: min(720px, 100%);
+  /* A working sheet, not a dialog: 760 x 720 left room for one column with
+     three nested scroll regions. At this size the Station tab lays out in two
+     columns and the whole tab panel scrolls as one page. */
+  width: min(1240px, 100%);
+  height: min(960px, 100%);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -191,7 +194,7 @@
      min(720px, 100vh - 2 * --gap), and the popover starts about 52px below
      the card's top edge, so on a short screen it scrolls inside itself
      rather than losing its last rows (the status line, RESET) off the card. */
-  max-height: calc(min(720px, 100vh - 2 * var(--gap)) - 64px);
+  max-height: calc(min(960px, 100vh - 2 * var(--gap)) - 64px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -342,6 +345,11 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+  /* The redesign makes the tab panel itself the one scroll region. Sections
+     no longer scroll inside it (see .schedule-section), so there is exactly
+     one scrollbar per tab and nothing is clipped by the card. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 /* Same trap as .schedule-overlay[hidden] and .sched-notices[hidden] above:
    author CSS's display:flex beats the UA stylesheet's [hidden] rule at equal
@@ -729,12 +737,11 @@
 
 /* Section dividers are --rule: --rule-soft disappears on the navy card. */
 .schedule-section {
-  padding: 12px 14px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--rule);
-  overflow-y: auto;
   min-height: 0;
 }
-.schedule-section:last-child { border-bottom: 0; flex: 1 1 auto; }
+.schedule-section:last-child { border-bottom: 0; }
 
 .schedule-section-head {
   display: flex;
@@ -848,7 +855,7 @@
 .sched-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11px;
+  font-size: 12px;
 }
 /* Column heads in the console's label voice. They may wrap (cells may not),
    so the wider tracked caps never push a table sideways. */
@@ -859,11 +866,11 @@
   letter-spacing: var(--ls-label);
   text-transform: uppercase;
   color: var(--ink-3);
-  padding: 4px 6px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--rule);
 }
 .sched-table td {
-  padding: 3px 6px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--rule-soft);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1273,8 +1280,7 @@ button.sched-prio-tx.is-editing { color: var(--track); }
 }
 .sched-chip-x:hover { color: var(--bad); }
 
-.sched-runopts { margin: 6px 0; display: grid; gap: 6px; }
-.sched-runopts[hidden] { display: none; }
+.sched-runopts { margin: 6px 0 10px; display: grid; gap: 8px; }
 .sched-runopt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .sched-runopt label { font-size: 11px; color: var(--ink-3); min-width: 11em; }
 .sched-runopt input[type="number"] { width: 6em; padding: 3px 6px; }
@@ -1356,3 +1362,181 @@ button.sched-prio-tx.is-editing { color: var(--track); }
 .sched-campaign-auto label { font-size: 11px; color: var(--ink-2); text-transform: none; }
 .sched-auto-toggle input[type="checkbox"] { accent-color: var(--bad); }
 #campaign-reach-hint { font-variant-numeric: tabular-nums; }
+
+/* ── redesign: overview, columns, calendar ────────────────────────────────
+
+   Station tab, top to bottom: three tiles that answer "what happens next"
+   (next pass, auto run, last run), then two columns - the pass calendar and
+   priority list on the left, auto run and its rules on the right. Colours
+   stay on the tokens: --ok for a booking that landed, --warn for something
+   to look at, --bad only for controls and states that book or failed. */
+
+.sched-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--rule);
+  flex: none;
+}
+.sched-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--sunk);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+.sched-tile-label {
+  font: 600 var(--fs-label)/1.2 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--ink-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sched-tile-main {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sched-tile-main.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.sched-tile-main.ok { color: var(--ok); }
+.sched-tile-main.warn { color: var(--warn); }
+.sched-tile-main.bad { color: var(--bad); }
+.sched-tile-sub { font-size: 12px; color: var(--ink-2); line-height: 1.4; }
+.sched-tile-sub.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--track); }
+.sched-tile-note { font-size: 11px; color: var(--ink-3); line-height: 1.4; }
+.sched-tile-link {
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sched-onoff {
+  font: 600 9px/1 var(--sans);
+  letter-spacing: .1em;
+  padding: 2px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--rule);
+  color: var(--ink-3);
+  text-transform: uppercase;
+}
+.sched-onoff.on { color: var(--ok); border-color: var(--ok-line); background: var(--ok-tint); }
+
+.sched-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr);
+  align-items: start;
+}
+.sched-col-main { min-width: 0; border-right: 1px solid var(--rule); }
+.sched-col-side { min-width: 0; }
+.sched-col-main .schedule-section:last-child { border-bottom: 0; }
+@media (max-width: 1000px) {
+  .sched-columns { grid-template-columns: minmax(0, 1fr); }
+  .sched-col-main { border-right: 0; border-bottom: 1px solid var(--rule); }
+}
+
+/* The calendar and the run history grow with their rows: the tab panel
+   scrolls, so a second scroll region inside it would only hide rows. */
+.sched-table-wrap.is-full { max-height: none; }
+
+/* One header row per UTC day. A clock time alone is ambiguous once a list
+   crosses midnight, and the auto-scheduler plans 24 h ahead. */
+.sched-table tr.sched-day-row th {
+  padding: 10px 8px 4px;
+  background: var(--panel);
+  color: var(--ink-2);
+  font-size: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.sched-table tr.sched-day-row:first-child th { padding-top: 6px; }
+.sched-table .sched-norad { color: var(--ink-4); font-size: 11px; margin-left: 6px; font-weight: 400; }
+.sched-table td.sched-dim { color: var(--ink-4); }
+.sched-table tr.is-past td { color: var(--ink-4); }
+.sched-table tr.is-next td { background: var(--track-tint); }
+.sched-table tr.is-now td { background: var(--contact-tint); }
+.sched-st {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.sched-st.booked { color: var(--ok); }
+.sched-st.planned { color: var(--warn); }
+.sched-st.kept { color: var(--ink-2); font-weight: 500; }
+.sched-st.done { color: var(--ink-4); font-weight: 500; }
+.sched-st.next { color: var(--track); }
+.sched-st.now { color: var(--contact); }
+
+/* A booking that landed is good news: --ok, not the --bad the badge used to
+   share with every other booking state. Partial confirmation is --warn. */
+.sched-run-trigger.ok {
+  color: var(--ok);
+  border-color: var(--ok-line);
+  background: var(--ok-tint);
+}
+.sched-run-trigger.warn {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-tint);
+}
+
+.sched-attention-head {
+  margin: 4px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--warn);
+}
+
+/* Priority rows: what the last run did for each satellite. */
+.sched-prio-help { margin: 0 0 8px; }
+.sched-prio-runcount { font-size: inherit; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.sched-prio-runcount.zero { color: var(--warn); font-weight: 600; }
+.sched-prio-flag {
+  font-size: 9px; letter-spacing: .08em; padding: 1px 5px; border-radius: 2px;
+  border: 1px solid var(--warn-line); background: var(--warn-tint); color: var(--warn);
+  cursor: help;
+}
+.sched-list-bar h3 { margin-right: 6px; }
+
+/* Auto run: times read in the station's zone, with UTC beside each. */
+.sched-auto-tz { margin: 2px 0 6px; }
+.sched-time-chip .sched-chip-utc { color: var(--ink-4); font-size: 10px; }
+.sched-rules-head { margin-top: 14px; }
+.sched-autorun-save { justify-content: flex-end; flex-wrap: wrap; margin-top: 6px; }
+.sched-autorun-save .hint { flex: 1 1 160px; }
+.sched-col-side .sched-runopt label { min-width: 10em; }
+
+/* Run history: show-more control under a capped list. */
+.sched-history-more { margin-top: 8px; }
+.sched-cell-warn { color: var(--warn); }
+
+/* The console-wide .hint sets margin-left: auto, which suits a panel title
+   but strands these hints at the far edge of the wide sheet. Here each one
+   reads with the control it explains. */
+.sched-badge-row .hint,
+.sched-runopt .hint { margin-left: 0; }
+.sched-auto-chain .hint { margin-left: 0; flex-basis: 100%; padding-left: 22px; }
+
+/* The tab panel scrolls, so its children keep their content height instead
+   of shrinking to fit it: .schedule-section's min-height: 0 otherwise lets a
+   flex child collapse and the next section draw over it. */
+#schedule-mode-station-panel > *,
+#schedule-mode-campaign-panel > * { flex-shrink: 0; }
