@@ -16,7 +16,7 @@
 <title>KNACKSAT-2 Ground Station</title>
 <link rel="icon" href="assets/favicon.svg">
 <link rel="stylesheet" href="css/tokens.css">
-<link rel="stylesheet" href="css/panels.css?v=20261220-embedzoom2">
+<link rel="stylesheet" href="css/panels.css?v=20261220-globe-prio">
 <link rel="stylesheet" href="css/layout.css">
 <link rel="stylesheet" href="css/cameras.css">
 <link rel="stylesheet" href="css/schedule.css?v=20261220-sched-redesign">
@@ -108,7 +108,11 @@
   <section class="panel" style="grid-area:globe">
     <!-- Empty, like #map-hint: sattrack-embed.js names the source once the
          satellite is known. -->
-    <h2>Orbit <span class="hint" id="globe-hint"></span></h2>
+    <h2>Orbit <span class="hint" id="globe-hint"></span>
+      <!-- Revealed by sattrack-embed.js where the browser allows full screen. -->
+      <button class="embed-full" id="globe-full" type="button" aria-pressed="false"
+              title="Show the orbit globe on the whole screen. Esc leaves it." hidden>full screen ⛶</button>
+    </h2>
     <!-- SattrackSlop embed, the globe; src set by js/panels/sattrack-embed.js. -->
     <div class="fill globe-host embed-frame">
       <iframe id="globe-embed" title="Orbit, SattrackSlop"
@@ -616,6 +620,6 @@
 
 <!-- ?v= makes browsers that cached the old main.js (Caddy sends no
      Cache-Control) fetch this one; bump it when main.js changes. -->
-<script type="module" src="js/main.js?v=20261220-sched-redesign"></script>
+<script type="module" src="js/main.js?v=20261220-globe-prio"></script>
 </body>
 </html>
