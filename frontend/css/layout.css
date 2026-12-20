@@ -2,13 +2,20 @@
    no JavaScript is involved in responsiveness.
 
    The cameras are the middle column and the widest track, because that is the
-   operator's primary view. */
+   operator's primary view.
+
+   The wall itself is transparent: the room behind it (starfield, nebula,
+   --surface) is painted once on body in tokens.css and shows only in the
+   gutters between modules. */
 
 .wall {
   display: grid;
   height: 100vh;
   gap: var(--gap);
   padding: var(--gap);
+  /* Channel numbers on the panel titles (panels.css h2::before) count from
+     here, in DOM order: 01 GROUND TRACK ... 11 GRAFANA. */
+  counter-reset: ch;
   grid-template-columns: minmax(340px, 4fr) minmax(520px, 5fr) minmax(360px, 3fr);
   /* The footer's floor is what keeps the frame list from collapsing to a header
      and one row, which is not worth the space it costs the map and the globe
@@ -149,93 +156,210 @@
 }
 
 /* ---------- header ---------- */
-/* The header is chrome, not a card: one step darker than the page rather than
-   lighter, ruled off from the wall below it, and lifted by the single shadow
-   this theme owns. --panel-2 used to make it a dark bar; it now resolves to an
-   inset well, which reads as a sunk readout instead of a title bar. */
+/* The console's top bar. It is chrome, not a card: a vertical gradient from
+   --chrome-hi down to --chrome (--chrome-fill), a hairline highlight along
+   its top edge (--elev-hi) and the deep drop, so it reads as the lid of the
+   desk rather than one more module. Along its bottom runs the "horizon", a
+   HUD hairline that fades out at both ends. It is decoration in --hud, never
+   a data hue, so it cannot be read as an orbit or a status.
+
+   Everything in here that is a number (the two clocks, the countdown) is set
+   in mono and painted in --readout, the pale phosphor, with a faint glow. The
+   glow is garnish: every contrast figure is the glyph colour alone. */
 .hdr {
+  position: relative;          /* anchors the ::after horizon; overflow stays hidden */
   display: flex;
   align-items: center;
   gap: 28px;
   padding: 0 14px;
-  background: var(--chrome);
+  background: var(--chrome-fill);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  box-shadow: var(--elev-hi), var(--shadow);
   overflow: hidden;
 }
-.hdr-id { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.hdr-id h1 { font-size: 16px; letter-spacing: .14em; white-space: nowrap; }
-/* --track at 11px on chrome is only ~3.4:1. Mixed toward ink it clears AA
-   without leaving the hue, so the NORAD id still reads as track-coloured.
-   The plain token is declared first as the fallback for engines without
-   color-mix(); it is exactly what this line rendered before. */
-.hdr-id .norad {
-  color: var(--track);
-  color: color-mix(in srgb, var(--track) 75%, var(--ink));
-  font-size: 11px; letter-spacing: .1em;
+.hdr::after {
+  content: "";
+  position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--hud-line) 18%, var(--hud-line) 82%, transparent);
 }
-.hdr-id .station { color: var(--ink-3); font-size: 11px; letter-spacing: .08em; white-space: nowrap; }
-
-.hdr-clocks { display: flex; gap: 18px; }
-.clock { display: flex; flex-direction: column; line-height: 1.15; }
-.clock span { font-size: 9px; letter-spacing: .16em; color: var(--muted); }
-.clock b { font-size: 17px; font-variant-numeric: tabular-nums; font-weight: 500; }
-
-.hdr-aos { display: flex; flex-direction: column; line-height: 1.15; }
-.hdr-aos > span:first-child { font-size: 9px; letter-spacing: .16em; color: var(--muted); }
-.hdr-aos b { font-size: 20px; font-variant-numeric: tabular-nums; color: var(--accent); }
-.hdr-aos.imminent b { color: var(--warn); }
-.hdr-aos.in-pass b { color: var(--ok); }
-/* --dim is the disabled/placeholder ink; at 10px on chrome it is a ghost
-   (~2.9:1), and this line carries the AOS detail, which is not decoration. */
-.aos-sub { font-size: 10px; color: var(--ink-3); }
-
-.hdr-chips { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
-/* Chips were dark wells with translucent borders, which only carry on a dark
-   page: on chrome a 35%-alpha border washes out to nothing. Each state is now
-   a pale tint of its own colour with a border solid enough to hold an edge,
-   and the darkened state inks from tokens.css for the label. Where color-mix()
-   is unavailable the chip falls back to a white pill with a solid state border
-   — still legible, still the right three colours. */
-.chip {
-  font-size: 10px; letter-spacing: .1em; padding: 3px 8px; border-radius: 3px;
-  border: 1px solid var(--rule); color: var(--ink-3); background: var(--panel);
+/* flex-wrap: on a narrow one-row header the station line drops under the
+   name instead of running into the clocks (see the 1400px block below). */
+.hdr-id { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; min-width: 0; }
+/* The spacecraft's nameplate: the console voice, condensed and tracked. */
+.hdr-id h1 {
+  font: 600 18px/1 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-shadow: var(--glow-readout);
   white-space: nowrap;
 }
+/* The NORAD id is in the orbit hue because it names the object the track is
+   drawn for. --track is 10.5:1 even on the header's lighter top stop, so it
+   no longer needs mixing toward ink. */
+.hdr-id .norad { color: var(--track); font: 500 11px/1 var(--mono); letter-spacing: .1em; }
+.hdr-id .station {
+  color: var(--ink-3); font: 400 11px/1 var(--mono); letter-spacing: .06em;
+  white-space: nowrap;
+}
+
+/* The clocks and the countdown are set off by faint HUD dividers rather than
+   boxed: the header is one instrument strip, not a row of cards. */
+.hdr-clocks,
+.hdr-aos { padding-left: 14px; border-left: 1px solid var(--hud-faint); }
+.hdr-clocks { display: flex; gap: 18px; }
+.clock { display: flex; flex-direction: column; line-height: 1.15; }
+/* Eyebrows (UTC, LOCAL, NEXT AOS / LOS IN): the console voice, small. */
+.clock span,
+.hdr-aos > span:first-child {
+  font: 600 9px/1.2 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+/* `font` resets font-variant-numeric, so tabular digits are restated after
+   it. Mono digits are fixed-width anyway; this keeps it true on a fallback. */
+.clock b {
+  font: 500 var(--fs-readout)/1.15 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--readout);
+  text-shadow: var(--glow-readout);
+}
+
+.hdr-aos { display: flex; flex-direction: column; line-height: 1.15; }
+/* The countdown is the number read from the door, so it is the largest type
+   in the header. It is a readout, not an orbit: phosphor, not --track. */
+.hdr-aos b {
+  font: 500 var(--fs-hero)/1.1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--readout);
+  text-shadow: var(--glow-readout);
+}
+/* Under ten minutes to AOS: amber, AND a ▲ ahead of the label, because
+   "imminent" used to be carried by colour alone. The alt text (/ "") keeps
+   screen readers from announcing the glyph. */
+.hdr-aos.imminent b { color: var(--warn); text-shadow: var(--glow-warn); }
+.hdr-aos.imminent > span:first-child::before {
+  content: "\25B2\00A0";
+  content: "\25B2\00A0" / "";
+}
+/* In a pass: green, the label reads LOS IN, and a lamp lights beside it. The
+   lamp breathes only when motion is welcome; otherwise it is simply lit. */
+.hdr-aos.in-pass b { color: var(--ok); text-shadow: var(--glow-ok); }
+.hdr-aos.in-pass > span:first-child::before {
+  content: "";
+  display: inline-block; vertical-align: middle;
+  width: 7px; height: 7px; margin: -2px 6px 0 0; border-radius: 50%;
+  background: var(--ok); box-shadow: var(--glow-ok);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hdr-aos.in-pass > span:first-child::before { animation: gs-breathe 2.4s ease-in-out infinite; }
+}
+/* The AOS detail (max el, azimuths) is information, not decoration, so it
+   takes --ink-3, never the faint --ink-4. nowrap: wrapped to two lines it
+   would push the countdown out of the 62px bar. */
+.aos-sub { color: var(--ink-3); font: 400 10px/1.3 var(--mono); white-space: nowrap; }
+
+.hdr-chips { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+/* Status chips: a dark well with an LED, the way a rack shows health. The
+   LED's SHAPE carries the state as well as its hue (hollow ring = unknown,
+   filled disc = ok, half disc = degraded, diamond = down), so a chip reads
+   the same under any colour vision and in greyscale. paintChips() (header.js)
+   rewrites only className and textContent, so the ::before LED survives every
+   repaint.
+   The state tint is LAYERED over --sunk, never painted straight onto the
+   header gradient: --bad on its tint over the gradient's lighter top stop
+   would be 4.28:1, under AA; layered over --sunk it is 5.24:1. Borders are
+   the -line tokens, which hold 3:1 against the header. */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 600 var(--fs-label)/1 var(--mono);
+  letter-spacing: .12em; text-transform: uppercase;
+  padding: 4px 8px 4px 7px; border-radius: 2px;
+  white-space: nowrap;
+  border: 1px solid var(--rule); background: var(--sunk); color: var(--ink-3);
+}
+.chip::before {                              /* unknown: hollow ring */
+  content: ""; flex: none;
+  width: 7px; height: 7px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--ink-4);
+}
 .chip.ok {
-  color: var(--ok);
-  border-color: var(--ok);
-  border-color: color-mix(in srgb, var(--ok) 55%, var(--panel));
-  background: color-mix(in srgb, var(--ok) 10%, var(--panel));
+  color: var(--ok); border-color: var(--ok-line);
+  background: linear-gradient(var(--ok-tint), var(--ok-tint)), var(--sunk);
+}
+.chip.ok::before {                           /* filled disc */
+  background: var(--ok); box-shadow: var(--glow-ok);
 }
 .chip.degraded {
-  color: var(--warn);
-  border-color: var(--warn);
-  border-color: color-mix(in srgb, var(--warn) 55%, var(--panel));
-  background: color-mix(in srgb, var(--warn) 10%, var(--panel));
+  color: var(--warn); border-color: var(--warn-line);
+  background: linear-gradient(var(--warn-tint), var(--warn-tint)), var(--sunk);
+}
+.chip.degraded::before {                     /* half disc */
+  background: linear-gradient(90deg, var(--warn) 50%, transparent 50%);
+  box-shadow: inset 0 0 0 1.5px var(--warn);
 }
 .chip.down {
-  color: var(--bad);
-  border-color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 55%, var(--panel));
-  background: color-mix(in srgb, var(--bad) 10%, var(--panel));
+  color: var(--bad); border-color: var(--bad-line);
+  background: linear-gradient(var(--bad-tint), var(--bad-tint)), var(--sunk);
+}
+.chip.down::before {                         /* diamond */
+  width: 6px; height: 6px; border-radius: 1px; transform: rotate(45deg);
+  background: var(--bad); box-shadow: var(--glow-bad);
+}
+/* Forced colours (Windows High Contrast) set box-shadow and gradient
+   backgrounds to none and replace background-color, which would erase all
+   four LED shapes and leave every chip looking the same. Opt the LED out and
+   redraw each shape in the system text colour. Every state selector is
+   listed in the first rule, because the state rules above outrank plain
+   .chip::before and would otherwise keep their glow. */
+@media (forced-colors: active) {
+  .chip::before, .chip.ok::before, .chip.degraded::before, .chip.down::before {
+    forced-color-adjust: none;
+    background: Canvas;                      /* unknown: hollow ring */
+    box-shadow: inset 0 0 0 1.5px CanvasText;
+  }
+  .chip.ok::before, .chip.down::before { background: CanvasText; }   /* disc, diamond */
+  .chip.degraded::before {                                            /* half disc */
+    background: linear-gradient(90deg, CanvasText 50%, transparent 50%);
+  }
 }
 
 /* A real action, not a status readout, so it lives outside .hdr-chips
-   entirely — paintChips() only ever touches .chip elements. */
+   entirely — paintChips() only ever touches .chip elements. A raised key:
+   lighter than the bar, with the 3:1 control edge (--rule-ctl). */
 .hdr-menu { display: flex; align-items: center; }
 .hdr-menu-btn {
   font-size: 13px; line-height: 1; padding: 5px 9px; border-radius: var(--radius);
-  background: var(--chrome-2); color: var(--ink-2); border: 1px solid var(--rule);
+  background: var(--chrome-2); color: var(--ink-2); border: 1px solid var(--rule-ctl);
+  box-shadow: var(--elev-hi);
   cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease),
+              color var(--dur-1) var(--ease);
 }
-.hdr-menu-btn:hover { border-color: var(--track); color: var(--track); }
+.hdr-menu-btn:hover {
+  border-color: var(--track); color: var(--track);
+  box-shadow: var(--elev-hi), var(--glow-track);
+}
 .hdr-menu-btn:focus-visible { outline: 2px solid var(--track); outline-offset: 2px; }
+
+/* Between 1001 and 1400px the header is still one row with overflow:hidden,
+   and the tracked nameplate, the chip LEDs and the two dividers cost about
+   125px more than the old bar did. Tighten the spacing before anything clips;
+   .hdr-id may also wrap the station line under the name (flex-wrap above). */
+@media (max-width: 1400px) {
+  .hdr { gap: 18px; }
+  .hdr-id h1 { letter-spacing: .14em; }
+  .hdr-clocks, .hdr-aos { padding-left: 10px; }
+}
 
 /* On a phone the header's fixed-width blocks overlap each other. These rules
    must live AFTER the base .hdr rules above: same specificity, so source order
-   is what decides. */
+   is what decides. The dividers go: stacked blocks have nothing to divide. */
 @media (max-width: 1000px) {
   .hdr {
     display: grid;
@@ -246,10 +370,12 @@
     height: auto;
   }
   .hdr-id { grid-column: 1 / -1; flex-wrap: wrap; gap: 4px 8px; }
-  .hdr-id h1 { font-size: 14px; }
+  .hdr-id h1 { font-size: 15px; letter-spacing: .16em; }
   .hdr-clocks { gap: 14px; }
+  .hdr-clocks, .hdr-aos { border-left: 0; padding-left: 0; }
   .hdr-aos { text-align: right; }
-  .hdr-aos b { font-size: 16px; }
+  .hdr-aos b { font-size: 18px; }
+  .aos-sub { white-space: normal; }          /* the bar grows here, so it may wrap */
   .hdr-chips { grid-column: 1 / -1; margin-left: 0; }
   .hdr-menu { grid-column: 1 / -1; justify-content: flex-end; }
 }
@@ -270,17 +396,25 @@
    embeds wrap two-by-two.
 
    DOM order is left-to-right order, so a screen reader takes the same path the
-   eye does. */
+   eye does.
+
+   It is dressed as one console module, exactly like a .panel: the sheen
+   across the top, the top-edge highlight and the deep drop. */
 .graf {
   display: grid; gap: var(--gap);
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  background: var(--panel); border: 1px solid var(--rule);
+  background: var(--panel-sheen), var(--panel);
+  border: 1px solid var(--rule);
   border-radius: var(--radius); padding: 8px; min-height: 0;
-  box-shadow: var(--shadow);
+  box-shadow: var(--elev-hi), var(--shadow);
 }
-/* A hairline instead of a border box: these are divisions of one card, not
-   cards of their own. */
-.graf > * + * { border-left: 1px solid var(--rule-soft); padding-left: var(--gap); }
+/* A rule instead of a border box: these are divisions of one card, not cards
+   of their own. --rule, not --rule-soft: the soft hairline vanishes on navy. */
+.graf > * + * { border-left: 1px solid var(--rule); padding-left: var(--gap); }
+/* The four footer headings share one height, so the Grafana heading's 24px
+   range select does not drop its title out of line with the other three.
+   Footer only: the map and globe rows cannot spare the height. */
+.graf :is(.tlm, .fpanel) > h2 { min-height: 24px; }
 
 .graf .tlm { min-width: 0; }
 .fpanel {
@@ -307,62 +441,115 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: minmax(0, 1fr);
 }
-/* grafana.js requests these panels with theme=dark, and it is cross-origin, so
-   each iframe is a near-black rectangle we cannot restyle — the only honest
-   thing to do is treat it as an instrument window, like the globe and the
-   camera, and let the white strip be its bezel.
-   --graf-panel is Grafana's OWN dark-theme panel background, not a palette
-   colour, which is why it is a literal here rather than a token: it has to
-   track whatever that instance renders, and it is the colour the ::after mask
-   below must match. (Grafana 8 and later paint #181b1f; if the team's instance
-   is older, or its theme changes, this one value is what to change.) It is
-   kin to --void — near-black, out of the page's ramp — for the same reason.
-   The cell is painted with it too, so a lazy iframe that has not loaded yet
-   is the same colour as one that has, and the edge is a dark step rather than
-   a light hairline: a --rule border here would draw exactly the bright seam
-   between white bezel and black panel that we are trying to avoid. The shadow
-   seats the dark tile on the card instead of letting it butt up against it. */
+/* grafana.js requests these panels with theme=dark (theme=light under the
+   daylight theme), and it is cross-origin, so
+   each iframe is a near-black rectangle we cannot restyle. The honest thing
+   to do is treat it as an instrument window, like the globe, the camera and
+   the waterfall: a screen set into the navy card, with HUD brackets in its
+   corners (::before) like every other window.
+   --graf-panel (tokens.css) is Grafana's OWN dark-theme panel colour, not a
+   palette colour: it has to track whatever that instance renders, and it is
+   the colour the ::after mask below must match. (The token holds what
+   Grafana 8 and later paint; if the team's instance is older, or its theme
+   changes, that token is the one value to change.) The cell is painted with
+   it too, so a lazy iframe that has not loaded yet is the same colour as one
+   that has: no seam, no flash, no visible edge between cell and panel.
+   (Through --graf-ground, which is --graf-panel in every theme but night.)
+   --graf-edge is the bezel: close in lightness to both our navy and Grafana's
+   neutral near-black, so it describes an edge without drawing a bright line
+   round a dark picture, which would make the embed look like a broken image.
+   The brackets do the framing. The ring (--graf-ring) and the drop seat the
+   tile on the card.
+   The night theme runs Grafana's own pixels through --raster-filter-graf
+   (tokens.css: the camera's red chain, dimmed less so Grafana's stat text
+   still reads): the iframe, and the ::after mask that has to match it, both
+   filtered alike, so nothing Grafana paints is blue or white. The cell
+   itself is ours and takes night tokens directly: its bezel, and brackets
+   in the same colour as every other window's (filtered, they fell under
+   3:1). Its ground under a loading frame is --graf-ground, which night sets
+   to the colour the filter turns Grafana's panel into. Everywhere else the
+   filter is `none`. */
 .graf-cell {
-  --graf-panel: #181b1f;
-  --graf-edge:  #2a3239;
-  position: relative; min-width: 0; overflow: hidden;
-  border: 1px solid var(--graf-edge); border-radius: 4px;
-  background: var(--graf-panel);
-  box-shadow: var(--shadow);
+  position: relative; isolation: isolate; min-width: 0; overflow: hidden;
+  border: 1px solid var(--graf-edge); border-radius: var(--radius);
+  background: var(--graf-ground);
+  box-shadow: 0 0 0 1px var(--graf-ring), var(--shadow);
 }
+/* HUD brackets above the scaled iframe and the badge mask (z-index 1 inside
+   the cell's own stacking context, so it can never rise over the page). */
+.graf-cell::before {
+  content: "";
+  position: absolute; inset: 0; z-index: 1;
+  pointer-events: none;
+  background: var(--hud-brackets);
+}
+/* Grafana sizes a stat panel's type to its own viewport, and that viewport is
+   this iframe. At the width a quarter of the footer gives it, the panel title
+   clips and "No data" wraps mid-word — and none of that is reachable from here,
+   because the frame is cross-origin and no stylesheet of ours crosses it.
+
+   So hand Grafana a viewport 1/--graf-scale larger than the cell and scale the
+   whole frame back down. It lays out for the big viewport — smaller type
+   relative to the panel, titles that fit, numbers that do not wrap — and then
+   lands at exactly the cell's size. This is the only lever there is on text
+   inside a cross-origin frame, which is why it is a transform and not a
+   font-size. Lower --graf-scale for smaller type; the cell does not move.
+
+   transform-origin has to be top left: scaling about the default centre would
+   hang the oversized frame off all four edges instead of seating it in the
+   corner, and .graf-cell's overflow:hidden would then crop the panel's own
+   title. The ::after badge mask still lands right, because a frame scaled from
+   its top-left corner keeps its top-right corner where the cell's is. */
 .graf-strip iframe {
-  width: 100%; height: 100%; border: 0; display: block; background: transparent;
+  --graf-scale: 0.7;
+  width: calc(100% / var(--graf-scale));
+  height: calc(100% / var(--graf-scale));
+  transform: scale(var(--graf-scale));
+  transform-origin: top left;
+  border: 0; display: block; background: transparent;
+  /* The page takes its theme's color-scheme (tokens.css), and an iframe
+     inherits it. When that does not match the framed document's own scheme,
+     Chrome paints an opaque Canvas-coloured backdrop under the frame, which
+     shows as a WHITE flash while Grafana loads. `normal` here avoids the
+     mismatch. */
+  color-scheme: normal;
+  /* Night only: Grafana's panel as a dim red monochrome (see .graf-cell). */
+  filter: var(--raster-filter-graf);
 }
 /* Grafana draws its own "Powered by Grafana" badge inside the panel, and the
    iframe is cross-origin, so no stylesheet or script of ours can reach it. The
    only thing left is to cover it. The badge sits top-right; the panel title is
    top-left and the value is centred, so nothing readable is behind this.
 
-   The mask has to match the IFRAME, not the page. It used --panel-2, which was
-   a dark well and blended in; that alias now resolves to a near-white inset,
-   which would stamp a bright rectangle into the corner of a black panel — far
-   louder than the badge it is hiding. So it takes --graf-panel, the same value
-   the cell is painted with. */
+   The mask has to match the IFRAME, not the page: anything from our own navy
+   ramp (--panel, --sunk) would stamp a blue rectangle into the corner of a
+   neutral near-black panel, louder than the badge it is hiding. So it takes
+   --graf-panel, the same token the cell is painted with. The ::before
+   brackets sit above it, so the top-right corner keeps its bracket. Under
+   night it goes through the iframe's own filter, so the two still match. */
 .graf-cell::after {
   content: "";
   position: absolute; top: 0; right: 0;
   width: 116px; height: 26px;
   background: var(--graf-panel);
   pointer-events: none;
+  filter: var(--raster-filter-graf);
 }
-/* Sits in the heading now rather than beside the embeds, so it is a quiet link
-   at the right end of that line — the same place and weight as the `.hint` the
+/* Sits in the heading rather than beside the embeds, so it is a quiet link at
+   the right end of that line — the same place and weight as the `.hint` the
    other three panels carry. A bordered button up here would be the loudest
-   thing in the band and it is the least urgent. */
+   thing in the band and it is the least urgent.
+   It is pushed right on its own, and steps aside for the time-window select
+   (#graf-range, css/settings.css) when that is shown: the select then takes
+   the margin-left:auto and the link follows it. Keep the select immediately
+   before this link in the heading: the ~ rule below depends on that order. */
 .graf-open {
   margin-left: auto; color: var(--ink-4); text-decoration: none;
-  font-size: 10px; letter-spacing: 0; font-weight: 400; white-space: nowrap;
+  font: 400 10px/1 var(--sans); letter-spacing: 0; text-transform: none;
+  white-space: nowrap;
 }
-.graf-open:hover {
-  color: var(--track);
-  color: color-mix(in srgb, var(--track) 75%, var(--ink));
-  text-decoration: underline;
-}
+.graf-range:not([hidden]) ~ .graf-open { margin-left: 8px; }
+.graf-open:hover { color: var(--track); text-decoration: underline; }
 .graf-open:focus-visible { outline: 2px solid var(--track); outline-offset: 2px; }
 
 /* Four panels abreast need a wall to be abreast on. On a laptop the footer is
@@ -383,7 +570,7 @@
   .graf { grid-template-columns: 1fr; }
   .graf > * + * {
     border-left: 0; padding-left: 0;
-    border-top: 1px solid var(--rule-soft); padding-top: var(--gap);
+    border-top: 1px solid var(--rule); padding-top: var(--gap);
   }
   .graf-strip { grid-template-columns: 1fr; grid-auto-rows: 120px; }
   /* On the wall this list is capped so it cannot push the search box off the

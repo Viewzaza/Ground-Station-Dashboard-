@@ -10,7 +10,6 @@ export const store = {
   catalog: [],
   tle: null,
   satpos: null,        // browser-propagated, 1 Hz
-  groundTrack: [],
   nextPass: null,
   passes: [],
   rotator: null,

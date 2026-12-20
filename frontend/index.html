@@ -3,13 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The console is dark from the first frame: without this the browser paints
+     a white canvas until tokens.css arrives, a flash on a wall left running.
+     theme-boot.js below turns it light for the daylight theme. -->
+<meta name="color-scheme" content="dark">
+<!-- The theme (space, daylight, night, contrast), set on <html data-theme>
+     before any stylesheet applies: ?theme=<name> in the address, else this
+     browser's saved choice, else space. A blocking file, not an inline
+     script, so a Content-Security-Policy of script-src 'self' allows it.
+     It is under 2 KB, mostly comment, and cached. -->
+<script src="js/theme-boot.js"></script>
 <title>KNACKSAT-2 Ground Station</title>
 <link rel="icon" href="assets/favicon.svg">
 <link rel="stylesheet" href="css/tokens.css">
-<link rel="stylesheet" href="css/panels.css">
+<link rel="stylesheet" href="css/panels.css?v=20261220-embedzoom2">
 <link rel="stylesheet" href="css/layout.css">
 <link rel="stylesheet" href="css/cameras.css">
-<link rel="stylesheet" href="css/schedule.css">
+<link rel="stylesheet" href="css/schedule.css?v=20261220-sched-redesign">
+<link rel="stylesheet" href="css/settings.css">
 </head>
 <body>
 
@@ -46,6 +57,26 @@
          .chip element from live status data on every status update, which
          would periodically strip any other class this carried. -->
     <div class="hdr-menu">
+      <!-- Display settings: choices that belong to THIS screen (the colour
+           theme, and the Grafana time window where Grafana is configured),
+           as opposed to the station settings behind ☰ then ⚙. Hidden until
+           a script has something to offer: theme.js always does, at boot.
+           The panel follows its button in the DOM so Tab walks into it, and
+           it is position:fixed because .hdr clips its overflow (settings.css).
+           U+FE0E asks for the text gear, not a colour emoji. -->
+      <button class="hdr-menu-btn hdr-display-btn" id="display-settings-toggle" type="button"
+              aria-label="Display settings" title="Display settings"
+              aria-expanded="false" aria-controls="display-settings" hidden>&#x2699;&#xFE0E;</button>
+      <div id="display-settings" class="display-pop" role="group"
+           aria-labelledby="display-settings-title" hidden>
+        <h2 class="display-pop-title" id="display-settings-title">Display settings</h2>
+        <div id="display-theme-host" class="theme-block"></div>
+        <div id="display-range-host" class="graf-range-block"></div>
+        <p class="hint display-pop-tip">Kept per browser profile, never on the station:
+          two wall windows in one profile follow each other. Pin each wall window with
+          <code>?theme=&lt;name&gt;</code><span id="display-range-tip" hidden>
+          or <code>?grafana_range=24h</code></span> in its address.</p>
+      </div>
       <button class="hdr-menu-btn" id="schedule-toggle" type="button"
               aria-label="Open station schedule">☰</button>
     </div>
@@ -54,7 +85,12 @@
   <!-- ─────────────────────────────── 2D map ─────────────────────────────── -->
   <section class="panel" style="grid-area:map">
     <h2>Ground track <span class="hint" id="map-hint"></span></h2>
-    <canvas id="map2d" class="fill"></canvas>
+    <!-- SattrackSlop embed (github.com/ColaBear101/SattrackSlop); src set by
+         js/panels/sattrack-embed.js from the selected satellite. -->
+    <div class="fill globe-host embed-frame">
+      <iframe id="map-embed" title="Ground track, SattrackSlop"
+              allow="fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    </div>
   </section>
 
   <!-- ─────────────────────────────── cameras ────────────────────────────── -->
@@ -70,11 +106,14 @@
 
   <!-- ─────────────────────────────── 3D globe ───────────────────────────── -->
   <section class="panel" style="grid-area:globe">
-    <!-- Empty, like #map-hint: globe3d fills this with which surface is on
-         screen within a second, and a hardcoded "3D" is a word the reader has
-         to watch be replaced on every slow first paint. -->
+    <!-- Empty, like #map-hint: sattrack-embed.js names the source once the
+         satellite is known. -->
     <h2>Orbit <span class="hint" id="globe-hint"></span></h2>
-    <div id="globe3d" class="fill globe-host"></div>
+    <!-- SattrackSlop embed, the globe; src set by js/panels/sattrack-embed.js. -->
+    <div class="fill globe-host embed-frame">
+      <iframe id="globe-embed" title="Orbit, SattrackSlop"
+              allow="fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    </div>
   </section>
 
   <!-- ─────────────────────────── right-hand column ──────────────────────── -->
@@ -168,9 +207,14 @@
     <!-- Wears the same heading as the three beside it, which also buys the
          embeds the whole column: the "open full" link used to sit next to them
          and take 72px off the width, which at a quarter of the band was the
-         difference between a readable panel title and a single letter. -->
+         difference between a readable panel title and a single letter.
+         The select is the time-window shortcut (the same setting as the
+         header's ⚙ Display settings); grafana.js fills and reveals it. Named
+         by aria-label rather than a <label>, so the heading's own text stays
+         "Grafana". -->
     <section class="fpanel graf-top">
       <h2>Grafana
+        <select class="graf-range" id="graf-range" aria-label="Grafana time window" hidden></select>
         <a class="graf-open" id="graf-open" target="_blank" rel="noopener noreferrer">open full ↗</a>
       </h2>
       <div class="graf-strip" id="graf-strip"></div>
@@ -187,7 +231,7 @@
         <div class="schedule-head-actions">
           <div class="sched-settings-wrap">
             <button class="sched-icon-btn" id="schedule-settings-toggle" type="button"
-                    aria-label="Station and token settings"
+                    aria-label="Station, token and display settings"
                     aria-expanded="false" aria-controls="schedule-settings">⚙</button>
             <div id="schedule-settings" class="sched-settings-popover" hidden>
               <div class="sched-settings-row">
@@ -202,9 +246,9 @@
                        placeholder="unchanged">
               </div>
               <p class="muted sched-settings-note">
-                Saved as entered — SatNOGS DB reads are unauthenticated, so
-                this can't actually be verified. Read-only: this token alone
-                can't book or change anything.
+                Saved as entered. SatNOGS DB reads need no login, so the
+                dashboard can't check this token. It can't book or change
+                anything.
               </p>
 
               <hr class="sched-settings-divider">
@@ -218,16 +262,27 @@
                          placeholder="unchanged">
                 </div>
                 <p class="sched-notice sched-settings-note">
-                  <strong>This is the dangerous one.</strong> It authorizes real
-                  bookings on other people's community stations via
-                  network.satnogs.org — unlike the DB token above, this token
-                  can act. Only set it if you intend to run Network Campaign.
+                  <strong>This token can book.</strong> It lets the dashboard book
+                  observations on other people's community stations through
+                  network.satnogs.org. Set it only if you plan to run Network
+                  Campaign.
                 </p>
               </div>
 
               <div class="sched-settings-save-row">
                 <span id="schedule-cfg-save-status" class="hint"></span>
                 <button class="btn" id="schedule-cfg-save" type="button">SAVE</button>
+              </div>
+
+              <!-- Display: this screen's Grafana window, the same setting as
+                   the header's ⚙ Display settings. After SAVE on purpose: SAVE
+                   posts station config to the backend, while this applies on
+                   its own the moment it is chosen and is kept in this browser
+                   only. grafana.js builds the block and reveals it. -->
+              <div id="graf-range-settings" class="graf-range-settings" hidden>
+                <hr class="sched-settings-divider">
+                <h4 class="sched-settings-subhead">Display</h4>
+                <div id="sched-range-host" class="graf-range-block"></div>
               </div>
             </div>
           </div>
@@ -247,140 +302,161 @@
       </div>
 
       <div id="schedule-mode-station-panel" role="tabpanel" aria-labelledby="schedule-mode-station">
-        <section class="schedule-section">
-          <div class="schedule-section-head">
-            <h3>Last auto schedule</h3>
-            <div class="sched-run-actions">
-              <button class="btn" id="schedule-dry-run" type="button">DRY RUN</button>
-              <button class="btn sched-btn-danger" id="schedule-run" type="button">RUN NOW</button>
-            </div>
-          </div>
-          <p id="schedule-run-hint" class="hint sched-run-hint" hidden></p>
-          <p id="schedule-auto-next" class="muted sched-auto-next" hidden></p>
-          <div id="schedule-last-run"><p class="muted">loading…</p></div>
-        </section>
+        <!-- At a glance: the next pass, the auto-run timer and how the last
+             run went, each answered without scrolling. schedule.js fills it
+             from the last run and the config (renderOverview). -->
+        <div id="schedule-overview" class="sched-overview" aria-live="polite"></div>
 
-        <!-- Auto run. A section rather than a row in the ⚙ popover: that
-             popover is a fixed 260px wide with no scroll region and dismisses
-             on any outside click, which is hostile to a form containing an
-             editable list of times.
-
-             Placed BETWEEN the two existing sections, never after them.
-             `.schedule-section:last-child` carries `flex: 1 1 auto` scoped to
-             this panel, so appending a third section would hand the
-             grow-and-scroll role from the priority list to this one and cut
-             the priority list's bottom rows off inside a card with
-             overflow:hidden. Keeping the priority list last preserves it. -->
-        <section class="schedule-section sched-autorun-section">
-          <div class="schedule-section-head">
-            <h3>Auto run</h3>
-            <label class="sched-auto-enable">
-              <input type="checkbox" id="schedule-auto-enabled">
-              <span>Enabled</span>
-            </label>
-          </div>
-
-          <div class="sched-auto-modes" role="tablist" aria-label="Auto run schedule mode">
-            <button class="sched-mode-tab is-active" id="schedule-auto-mode-times"
-                    type="button" role="tab" aria-selected="true">AT FIXED TIMES</button>
-            <button class="sched-mode-tab" id="schedule-auto-mode-interval"
-                    type="button" role="tab" aria-selected="false">EVERY N MINUTES</button>
-          </div>
-
-          <div id="schedule-auto-times-block">
-            <ul id="schedule-auto-times" class="sched-time-chips"></ul>
-            <div class="sched-auto-add">
-              <label class="sr-only" for="schedule-auto-time-input">Add a time</label>
-              <input type="time" id="schedule-auto-time-input" step="60">
-              <button class="btn" id="schedule-auto-time-add" type="button">ADD</button>
-            </div>
-          </div>
-
-          <div id="schedule-auto-interval-block" class="sched-auto-add" hidden>
-            <label for="schedule-auto-interval">Every</label>
-            <input type="number" id="schedule-auto-interval" min="5" max="1440" step="5">
-            <span class="hint">minutes</span>
-          </div>
-
-          <div class="sched-auto-row">
-            <span class="sched-auto-label">Unattended runs:</span>
-            <button class="sched-mode-tab is-active" id="schedule-auto-dry"
-                    type="button">DRY RUN ONLY</button>
-            <button class="sched-mode-tab sched-mode-tab-danger" id="schedule-auto-book"
-                    type="button">BOOK FOR REAL</button>
-          </div>
-
-          <button class="sched-notices-toggle" id="schedule-runopts-toggle" type="button"
-                  aria-expanded="false" aria-controls="schedule-runopts">Run options ▾</button>
-          <div id="schedule-runopts" class="sched-runopts" hidden>
-            <div class="sched-runopt">
-              <label for="schedule-opt-hours">Plan ahead</label>
-              <input type="number" id="schedule-opt-hours" min="1" max="96" step="1">
-              <span class="hint">hours (-d)</span>
-            </div>
-            <div class="sched-runopt">
-              <label for="schedule-opt-culmination">Min culmination</label>
-              <input type="number" id="schedule-opt-culmination" min="0" max="90" step="1">
-              <span class="hint">degrees (-m)</span>
-            </div>
-            <div class="sched-runopt">
-              <label for="schedule-opt-maxobs">Max observation</label>
-              <input type="number" id="schedule-opt-maxobs" min="1" max="120" step="1">
-              <span class="hint">minutes (-o)</span>
-            </div>
-            <div class="sched-runopt">
-              <label class="sched-auto-enable" for="schedule-opt-onlyprio">
-                <input type="checkbox" id="schedule-opt-onlyprio">
-                <span>Only satellites in the priority list (-f)</span>
-              </label>
-            </div>
-            <p class="hint" id="schedule-runopts-note"></p>
-          </div>
-
-          <div class="schedule-save-row">
-            <span id="schedule-auto-status" class="hint"></span>
-            <button class="btn" id="schedule-auto-save" type="button">SAVE</button>
-          </div>
-        </section>
-
-        <section class="schedule-section">
-          <div class="schedule-section-head">
-            <div class="sched-list-bar">
-              <div class="sched-list-picker-wrap">
-                <button class="sched-list-btn" id="schedule-list-current" type="button"
-                        aria-label="Choose a priority list"
-                        aria-expanded="false" aria-controls="schedule-list-picker">
-                  <span id="schedule-list-name">Default</span>
-                </button>
-                <ul id="schedule-list-picker" class="sched-list-picker" hidden></ul>
+        <!-- Two columns on a wide sheet, one on a narrow one. The whole tab
+             panel is the scroll region (schedule.css), so no section scrolls
+             inside another. -->
+        <div class="sched-columns">
+          <div class="sched-col-main">
+            <section class="schedule-section">
+              <div class="schedule-section-head">
+                <h3>Upcoming passes</h3>
+                <div class="sched-run-actions">
+                  <button class="btn sched-btn-danger" id="schedule-run" type="button">RUN NOW</button>
+                </div>
               </div>
-              <input id="schedule-list-rename-input" class="sched-list-rename-input"
-                     type="text" hidden>
-              <button class="sched-icon-btn" id="schedule-list-rename" type="button"
-                      aria-label="Rename this list">✎</button>
-            </div>
-            <div class="schedule-save-row">
-              <span id="schedule-save-status" class="hint"></span>
-              <!-- The concrete proof of the compatibility claim: this downloads
-                   the exact bytes satnogs-auto-scheduler reads, droppable
-                   straight into an existing -P command line. A plain anchor,
-                   because the backend already sets the filename. -->
-              <a class="btn btn-quiet" id="schedule-export" download="prio.txt"
-                 href="/api/schedule/priorities/export"
-                 title="Download this list in the format the scheduler reads">EXPORT</a>
-              <input id="schedule-saveas-input" class="sched-saveas-input" type="text"
-                     placeholder="new list name" hidden>
-              <button class="btn btn-quiet" id="schedule-saveas" type="button">SAVE AS</button>
-              <button class="btn" id="schedule-save" type="button">SAVE</button>
-            </div>
+              <p id="schedule-run-hint" class="hint sched-run-hint" hidden></p>
+              <div id="schedule-last-run"><p class="muted">loading…</p></div>
+            </section>
+
+            <section class="schedule-section">
+              <div class="schedule-section-head">
+                <div class="sched-list-bar">
+                  <h3>Priority list</h3>
+                  <div class="sched-list-picker-wrap">
+                    <button class="sched-list-btn" id="schedule-list-current" type="button"
+                            aria-label="Choose a priority list"
+                            aria-expanded="false" aria-controls="schedule-list-picker">
+                      <span id="schedule-list-name">Default</span>
+                    </button>
+                    <ul id="schedule-list-picker" class="sched-list-picker" hidden></ul>
+                  </div>
+                  <input id="schedule-list-rename-input" class="sched-list-rename-input"
+                         type="text" hidden>
+                  <button class="sched-icon-btn" id="schedule-list-rename" type="button"
+                          aria-label="Rename this list">✎</button>
+                </div>
+                <div class="schedule-save-row">
+                  <span id="schedule-save-status" class="hint"></span>
+                  <!-- The concrete proof of the compatibility claim: this downloads
+                       the exact bytes satnogs-auto-scheduler reads, droppable
+                       straight into an existing -P command line. A plain anchor,
+                       because the backend already sets the filename. -->
+                  <a class="btn btn-quiet" id="schedule-export" download="prio.txt"
+                     href="/api/schedule/priorities/export"
+                     title="Download this list in the format the scheduler reads">EXPORT</a>
+                  <input id="schedule-saveas-input" class="sched-saveas-input" type="text"
+                         placeholder="new list name" hidden>
+                  <button class="btn btn-quiet" id="schedule-saveas" type="button">SAVE AS</button>
+                  <button class="btn" id="schedule-save" type="button">SAVE LIST</button>
+                </div>
+              </div>
+              <p class="hint sched-prio-help">Drag a row, or use Alt+Up and Alt+Down, to reorder. Higher rows win when passes overlap.</p>
+              <div class="sched-add-search-wrap">
+                <input id="schedule-add-search" type="text" autocomplete="off"
+                       aria-label="Add a satellite"
+                       placeholder="Add a satellite by name or NORAD ID">
+                <ul id="schedule-add-suggest" class="sched-add-suggest" hidden></ul>
+              </div>
+              <ul id="schedule-priorities" class="sched-prio-list"></ul>
+            </section>
           </div>
-          <div class="sched-add-search-wrap">
-            <input id="schedule-add-search" type="text" autocomplete="off"
-                   placeholder="search satellite by name or NORAD, then pick or press Enter…">
-            <ul id="schedule-add-suggest" class="sched-add-suggest" hidden></ul>
+
+          <div class="sched-col-side">
+            <!-- Auto run. A section rather than a row in the ⚙ popover: that
+                 popover is a fixed 260px wide with no scroll region and dismisses
+                 on any outside click, which is hostile to a form containing an
+                 editable list of times. -->
+            <section class="schedule-section sched-autorun-section">
+              <div class="schedule-section-head">
+                <h3>Auto run</h3>
+                <label class="sched-auto-enable">
+                  <input type="checkbox" id="schedule-auto-enabled">
+                  <span>On</span>
+                </label>
+              </div>
+              <p id="schedule-auto-next" class="muted sched-auto-next" hidden></p>
+
+              <div class="sched-auto-modes" role="tablist" aria-label="Auto run schedule mode">
+                <button class="sched-mode-tab is-active" id="schedule-auto-mode-times"
+                        type="button" role="tab" aria-selected="true">AT SET TIMES</button>
+                <button class="sched-mode-tab" id="schedule-auto-mode-interval"
+                        type="button" role="tab" aria-selected="false">EVERY N MINUTES</button>
+              </div>
+
+              <div id="schedule-auto-times-block">
+                <p id="schedule-auto-tz" class="hint sched-auto-tz"></p>
+                <ul id="schedule-auto-times" class="sched-time-chips"></ul>
+                <div class="sched-auto-add">
+                  <label class="sr-only" for="schedule-auto-time-input">Add a time</label>
+                  <input type="time" id="schedule-auto-time-input" step="60">
+                  <button class="btn" id="schedule-auto-time-add" type="button">ADD</button>
+                </div>
+              </div>
+
+              <div id="schedule-auto-interval-block" class="sched-auto-add" hidden>
+                <label for="schedule-auto-interval">Every</label>
+                <input type="number" id="schedule-auto-interval" min="5" max="1440" step="5">
+                <span class="hint">minutes</span>
+              </div>
+
+              <!-- The worldwide KNACKSAT-2 campaign, chained onto every slot this
+                   timer fires - the one control here that books OTHER people's
+                   stations. Its own switch on purpose: it is not "Book
+                   automatically" from the Network Campaign tab, and it books even
+                   while that one is off, so ticking it asks first. Saved by this
+                   section's SAVE, exactly like Enabled. Hidden until a config
+                   that carries auto_run_chain_campaign has loaded: the config
+                   route refuses unknown keys (extra="forbid"), so against an
+                   older backend sending it would make every SAVE here fail. -->
+              <div class="sched-auto-chain" id="auto-run-chain-row" hidden>
+                <label class="sched-auto-toggle" for="auto-run-chain-campaign">
+                  <input type="checkbox" id="auto-run-chain-campaign">
+                  <span>Then book KNACKSAT-2 on community stations</span>
+                </label>
+                <span class="hint">Uses the limits saved on the Network Campaign tab.</span>
+              </div>
+
+              <!-- Run rules: what the next run is allowed to book. Always shown,
+                   because these four values decide which passes land on the
+                   calendar; they used to sit behind a "Run options" disclosure. -->
+              <h4 class="sched-settings-subhead sched-rules-head">Run rules</h4>
+              <div id="schedule-runopts" class="sched-runopts">
+                <div class="sched-runopt">
+                  <label for="schedule-opt-hours">Plan ahead</label>
+                  <input type="number" id="schedule-opt-hours" min="1" max="96" step="1">
+                  <span class="hint">hours · -d</span>
+                </div>
+                <div class="sched-runopt">
+                  <label for="schedule-opt-culmination">Lowest peak elevation</label>
+                  <input type="number" id="schedule-opt-culmination" min="0" max="90" step="1">
+                  <span class="hint">degrees · -m</span>
+                </div>
+                <div class="sched-runopt">
+                  <label for="schedule-opt-maxobs">Longest observation</label>
+                  <input type="number" id="schedule-opt-maxobs" min="1" max="120" step="1">
+                  <span class="hint">minutes · -o</span>
+                </div>
+                <div class="sched-runopt">
+                  <label class="sched-auto-enable" for="schedule-opt-onlyprio">
+                    <input type="checkbox" id="schedule-opt-onlyprio">
+                    <span>Book only satellites on the priority list (-f)</span>
+                  </label>
+                </div>
+                <p class="hint" id="schedule-runopts-note"></p>
+              </div>
+
+              <div class="schedule-save-row sched-autorun-save">
+                <span id="schedule-auto-status" class="hint"></span>
+                <button class="btn" id="schedule-auto-save" type="button">SAVE AUTO RUN</button>
+              </div>
+            </section>
           </div>
-          <ul id="schedule-priorities" class="sched-prio-list"></ul>
-        </section>
+        </div>
       </div>
 
       <div id="schedule-mode-campaign-panel" role="tabpanel" aria-labelledby="schedule-mode-campaign" hidden>
@@ -388,10 +464,9 @@
           <div class="sched-campaign-warnbar" role="note">
             <span class="sched-campaign-warnbar-icon" aria-hidden="true">⚠</span>
             <span>
-              This books real observation time on other operators' community
-              stations via SatNOGS Network — not a simulation, and not yours to
-              undo once accepted. Always check PREVIEW before you
-              CONFIRM &amp; SUBMIT.
+              Submitting books observation time on other people's SatNOGS
+              stations. Once a station accepts a booking, you can't cancel it
+              from here. Read the preview before you confirm.
             </span>
           </div>
           <div class="schedule-section-head">
@@ -401,24 +476,116 @@
           <div class="sched-campaign-row">
             <span class="muted">Target: KNACKSAT-2 · NORAD 67683</span>
           </div>
+          <div class="sched-campaign-row">
+            <!-- The breadth knob, where passes/station below is the depth one.
+                 Telemetry alone reaches ~145 stations; adding the 145.825 MHz
+                 digipeater on the stations that cannot hear 400.630 MHz takes
+                 that to ~222 (offline measurement). Telemetry still wins on
+                 every station that hears both, because the digipeater's
+                 historical success rate is far lower - which is why the plan
+                 marks each fallback booking. Saved with SAVE like the caps. -->
+            <label for="campaign-tx-policy">Downlink</label>
+            <select id="campaign-tx-policy">
+              <option value="preferred">Telemetry first, digipeater as fallback (most stations)</option>
+              <option value="pinned">Telemetry only (400.630 MHz)</option>
+              <option value="any">Any KNACKSAT-2 downlink</option>
+            </select>
+          </div>
           <div class="sched-campaign-row sched-campaign-row-slider">
-            <label for="campaign-max-total">Max bookings / run</label>
-            <input id="campaign-max-total" type="range" min="1" max="150" step="1"
+            <!-- max was 150, then 600; each time the cap, not the network,
+                 was what stopped the plan. The reachable ceiling is bounded
+                 by the network, not by this control: the plan can never exceed
+                 (stations that can hear the chosen downlink(s)) x (passes per
+                 station), whatever this says - ~651 at 3 per station with the
+                 digipeater fallback. 1000 leaves headroom above that without
+                 inviting a number the backend (which refuses > 2000) would
+                 reject. The reach hint below states that arithmetic against
+                 what the last preview actually found. -->
+            <label for="campaign-max-total">Most bookings per run</label>
+            <input id="campaign-max-total" type="range" min="1" max="1000" step="1"
                    aria-describedby="campaign-max-total-value">
             <output id="campaign-max-total-value" for="campaign-max-total">150</output>
+          </div>
+          <div class="sched-campaign-row sched-campaign-row-slider">
+            <!-- The real cost knob. Total alone cannot raise the plan past
+                 (capable stations x this): telemetry-only needed 5 here to
+                 reach 600, the digipeater fallback gets there at 3. It counts
+                 KNACKSAT-2 observations already on a station in the 48 h
+                 window, so a second run tops stations up rather than adding
+                 this many again. Each increment asks every borrowed station
+                 for one more slot per window. -->
+            <label for="campaign-max-per-station">Passes per station</label>
+            <input id="campaign-max-per-station" type="range" min="1" max="8" step="1"
+                   aria-describedby="campaign-max-per-station-value">
+            <output id="campaign-max-per-station-value" for="campaign-max-per-station">2</output>
             <span id="campaign-cfg-status" class="hint" role="status"></span>
-            <button class="btn btn-quiet" id="campaign-cfg-save" type="button">SAVE</button>
+            <button class="btn btn-quiet" id="campaign-cfg-save" type="button">SAVE LIMITS</button>
+          </div>
+          <div class="sched-campaign-row">
+            <label class="sched-auto-enable" for="campaign-loop">
+              <input type="checkbox" id="campaign-loop">
+              <span>Keep submitting batches until no passes are left</span>
+            </label>
+            <span class="hint">The plan is recomputed between batches.</span>
+          </div>
+          <div class="sched-campaign-row">
+            <span id="campaign-reach-hint" class="hint"></span>
           </div>
           <p id="campaign-token-hint" class="sched-notice" hidden>
-            Set a Network token in ⚙ settings before Network Campaign can run.
+            Add a Network token in ⚙ settings to run Network Campaign.
           </p>
+          <!-- Why nothing CAN be booked right now, when that is the reason.
+               SatNOGS only lets a user schedule on other people's stations
+               while one of their own stations is Online; the day station 5024
+               went offline (a power/network outage at the station), an
+               automatic campaign sent 100 bookings and got 100 "No permission
+               to schedule observations" back. Filled from the newer of the
+               last preview's own_station and the last submit (status
+               "blocked"), next to the results it explains. -->
+          <p id="campaign-own-station-warn" class="sched-notice error sched-own-station-warn" hidden></p>
           <p id="campaign-status-live" class="sr-only" role="status" aria-live="polite"></p>
           <div id="campaign-preview-result"><p class="muted">
-            No preview yet — run PREVIEW to see exactly which stations and
-            passes would be booked. Nothing is submitted until you review the
-            list and click CONFIRM &amp; SUBMIT.
+            No preview yet. PREVIEW lists each station and pass you would book
+            and sends nothing. CONFIRM &amp; SUBMIT then sends the list you
+            reviewed.
           </p></div>
           <button class="btn btn-danger" id="campaign-commit-btn" type="button" hidden>CONFIRM &amp; SUBMIT</button>
+
+          <!-- One press does the whole thing: compute the plan, then submit it
+               without needing anyone to come back four minutes later. The
+               two-step flow above still exists and is still the right one when
+               you want to read the plan first; this is for when the plan is
+               routine and the waiting is the only friction. -->
+          <div class="sched-campaign-oneclick">
+            <button class="btn btn-danger sched-oneclick-btn" id="campaign-oneclick-btn" type="button">
+              PREVIEW AND BOOK IN ONE STEP
+            </button>
+            <!-- A preset in front of the same flow, not a second booking path:
+                 it only changes the saved settings, then hands over to one-click
+                 so every hold one-click applies still applies. -->
+            <button class="btn btn-danger sched-oneclick-btn" id="campaign-max-coverage" type="button">
+              MAX COVERAGE
+            </button>
+            <span id="campaign-oneclick-hint" class="hint">
+              Both buttons ask once, then preview and submit without showing you
+              the plan. MAX COVERAGE first saves telemetry with digipeater
+              fallback, 3 passes per station, 600 per round and loop on.
+            </span>
+          </div>
+
+          <!-- Unattended booking. Distinct from the station Auto run above:
+               that one books OUR antenna, this one books other people's. -->
+          <div class="sched-campaign-row sched-campaign-auto">
+            <label class="sched-auto-toggle">
+              <input type="checkbox" id="campaign-auto-commit">
+              <span>Book automatically, without asking</span>
+            </label>
+            <span id="campaign-auto-status" class="hint" role="status"></span>
+          </div>
+          <p id="campaign-auto-warn" class="sched-notice" hidden>
+            On: each cycle submits bookings to community stations without
+            showing anyone the plan first.
+          </p>
         </section>
 
         <!-- An accepted POST and an observation actually on a station's
@@ -426,12 +593,12 @@
              from SatNOGS and matches the last run against it. -->
         <section class="schedule-section">
           <div class="schedule-section-head">
-            <h3>On the stations' schedules</h3>
+            <h3>On station calendars</h3>
             <button class="btn btn-quiet" id="campaign-verify-btn" type="button">CROSS-CHECK</button>
           </div>
           <div id="campaign-verify-result"><p class="muted">
-            not checked yet — CROSS-CHECK reads each station's calendar back from
-            SatNOGS and confirms the last run's bookings are really on it.
+            Not checked yet. CROSS-CHECK reads each station's SatNOGS calendar
+            and confirms the last run's bookings are on it.
           </p></div>
         </section>
 
@@ -447,6 +614,8 @@
 
 </div>
 
-<script type="module" src="js/main.js"></script>
+<!-- ?v= makes browsers that cached the old main.js (Caddy sends no
+     Cache-Control) fetch this one; bump it when main.js changes. -->
+<script type="module" src="js/main.js?v=20261220-sched-redesign"></script>
 </body>
 </html>

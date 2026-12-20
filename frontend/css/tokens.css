@@ -1,119 +1,802 @@
-/* Design tokens. Everything else references these — change a colour here and
-   the whole console follows.
+/* Design tokens: DEEP-SPACE MISSION CONTROL.
+   Everything else references these. Change a colour here and the whole
+   console follows, including the rotator's polar plot, a canvas that reads its
+   colours from this file at mount (js/lib/canvas.js palette()). The ground
+   track and the globe are SattrackSlop embeds and take only light or dark.
 
-   This is a LIGHT instrument panel with DARK instrument windows. The chrome,
-   cards and readouts are paper; the globe, the camera tile and the waterfall
-   stay near-black, because space does not have a light mode and a photographic
-   night sky on a white card looks like a broken image rather than a view.
-   `--void` is that window colour and is deliberately not derived from the rest
-   of the palette.
+   THE ROOM. The whole console is one dark room: a flight director's desk at
+   night. Near-black navy chrome, cards one step lighter with a faint sheen at
+   the top, hairline rules with a cold blue cast, and a static starfield and
+   nebula in the gutters between cards. Calm rather than sci-fi: nothing
+   animates except the in-pass lamp (and only when motion is welcome), nothing
+   glows except a live reading, and a glow is never the only signal.
 
-   Only three data hues, and they are the same three everywhere — 2D map, 3D
-   globe, polar plot. `--track` is the orbit and ground track, `--contact` is
-   "happening now" (live values, in-view arcs, the satellite itself), and
-   `--observer` is us, the ground station. They are far apart in hue under
-   deuteranopia, and lightness carries a fourth channel where a fourth is
-   needed, because a wall display gets read from across a room.
+   INSTRUMENT WINDOWS. `--void` is still the darkest thing on screen. The
+   globe, the camera, the waterfall and the Grafana embeds are windows ONTO
+   something, and a window has to be told apart from the console it is set
+   into. Each one sits in a bezel (`--void-edge`, `--graf-edge`) and carries
+   HUD corner brackets (`--hud-brackets`), and only windows carry brackets:
+   cards do not. That is the whole difference between "a card" and "a screen".
 
-   The legacy names (--bg, --line, --accent, --text …) are kept as aliases onto
-   the new palette so that every stylesheet did not have to change at once. New
-   rules should prefer the semantic names below them. */
+   THREE DATA HUES, the same three everywhere (the polar plot and text), meanings unchanged from the light theme:
+     --track     telemetry cyan. Orbit path, ground track, links, focus.
+     --contact   signal amber. Happening now: live values, in-view, the satellite.
+     --observer  station magenta. Us: the ground station and its antenna.
+   Checked under protanopia, deuteranopia and tritanopia (Machado 2009,
+   CIEDE2000) by theme/final/check_final.py: worst pair 21.9, about double the
+   light palette's 9.5.
+
+   STRUCTURE IS NOT DATA. The HUD layer (brackets, the header horizon, the
+   panel index ticks and channel numbers) is drawn in `--hud`, a steel azure
+   kept visibly apart from --track (dE00 14.9) and far from --ok (39), so a
+   decoration can never be read as an orbit or a status. Numbers are drawn in
+   `--readout`, a pale ice phosphor: a countdown is not an orbit, so it no
+   longer spends the --track hue.
+
+   STATE is --ok / --warn / --bad and is a lightness RAMP as well as a hue set
+   (L* 86 / 74 / 58), an order that survives all three simulated deficiencies.
+   --bad is no longer --observer: "us" is not "fault". --warn is no longer
+   --contact: "imminent" is not "live". Every state is ALSO carried by a word,
+   a glyph or an LED shape; colour is never the only signal.
+
+   THE CANVAS READS PLAIN VALUES. Canvas fillStyle does not understand
+   color-mix(). Every token the JS reads is a literal hex or rgba (or an alias
+   of one): the data hues, --bad, --ink*, --rule*, --sunk, --void, --scope-*,
+   --polar-sat-out.
+
+   No webfonts, no images, no url(): the station may sit on an isolated LAN.
+   The stars and nebula are radial gradients.
+
+   FOUR THEMES. Everything above describes SPACE, the default and the live
+   wall look; the :root block below is that console exactly as it was before
+   themes existed (frontend/tests/theme-tokens.test.mjs pins it byte for
+   byte). After it come the tokens the theme switch added, at their space
+   values, then one block for each other theme, each defining EVERY colour
+   token: DAYLIGHT (the 6f40c3a light palette), NIGHT (red on black) and
+   CONTRAST (high contrast). js/theme-boot.js and js/panels/theme.js pick one
+   by setting <html data-theme="...">; ?theme=<name> pins a wall screen. */
 
 :root {
+  /* Native widgets (select menus, number spinners, time pickers, checkboxes,
+     Firefox scrollbars) render dark to match. Without this a <select> on this
+     page opens a white menu in the middle of the night console. */
+  color-scheme: dark;
+  accent-color: var(--track);
+
   /* --- surfaces ------------------------------------------------------- */
-  --surface:  #f2f4f5;   /* page */
-  --panel:    #ffffff;   /* cards */
-  --sunk:     #e9edef;   /* inset wells: readouts, lists, inputs */
-  --chrome:   #e4eaed;   /* header bar and footer rail */
-  --chrome-2: #d8e0e4;   /* buttons, hover */
-  --void:     #0b1116;   /* instrument windows: globe, camera, waterfall */
+  /* Darkest to lightest: void < surface < sunk < panel < chrome < chrome-hi
+     < chrome-2. Wells are DARKER than the card they are cut into, the way a
+     recessed readout behaves under a desk lamp; buttons are lighter, the way
+     a raised key catches it. */
+  --surface:   #050a14;   /* page, behind the starfield */
+  --panel:     #0a1426;   /* cards */
+  --sunk:      #060c19;   /* inset wells: readouts, lists, inputs */
+  --chrome:    #0c182c;   /* header bar, overlay head, popovers */
+  --chrome-hi: #11213b;   /* top stop of the header's gradient */
+  --chrome-2:  #142540;   /* buttons, hover */
+  --void:      #01040a;   /* instrument windows: globe, camera, waterfall */
 
   /* --- ink ------------------------------------------------------------ */
-  --ink:    #0e1a1f;
-  --ink-2:  #3c4d56;
-  --ink-3:  #536169;     /* labels, eyebrows */
-  --ink-4:  #7c8c95;     /* disabled, placeholder */
+  /* Cool white, never pure: #fff on navy blooms on a wall panel at night.
+     On --panel: 15.2 / 12.1 / 8.3 / 5.5 : 1. Even the faintest step is AA
+     body text, because --ink-4 carries .hint text, not decoration. */
+  --ink:     #e1eaf5;
+  --ink-2:   #c4d3e4;
+  --ink-3:   #9bb0c7;     /* labels, eyebrows */
+  --ink-4:   #7a8fa8;     /* hints, disabled, placeholder */
+  /* Phosphor: clocks, the AOS countdown, AZ/EL, frequencies. A pale ice that
+     reads as "instrument" next to --ink (dE00 9.5) without becoming a fourth
+     data hue (15.7:1 on panel). */
+  --readout: #cdf3ff;
 
   /* --- rules ---------------------------------------------------------- */
-  --rule:      #cbd6db;
-  --rule-soft: #dde4e8;
+  /* Hairlines with a cold cast: structure, never loud. --rule-ctl is the one
+     rule that must clear 3:1 (WCAG 1.4.11): the edge of anything you type
+     into or press, which is the only thing that identifies it as a control. */
+  --rule:      #1c3150;
+  --rule-soft: #13243b;
+  --rule-ctl:  #54729a;
+
+  /* Scope lines for the polar plot (canvas.js palette() `line` and
+     `lineSoft`). Its horizon ring is read, so --scope-line clears 3:1 on the
+     card and the well; inner rings and spokes are texture and stay quiet. */
+  --scope-line:      #45708f;
+  --scope-line-soft: #1d3552;
 
   /* --- data ----------------------------------------------------------- */
-  --track:    #0086ad;   /* orbit path, ground track, links, focus */
-  --contact:  #b4670f;   /* live / in view / the satellite */
-  --observer: #c42a6e;   /* the ground station */
+  --track:    #33e4ff;   /* orbit path, ground track, links, focus */
+  --contact:  #ffc23d;   /* live / in view / the satellite */
+  --observer: #ff52a3;   /* the ground station */
 
   /* --- state ---------------------------------------------------------- */
-  /* Darkened from the dark theme's values: #3ddc84 on white is illegible. */
-  --ok:   #0f7a4f;
-  --warn: #b4670f;
-  --bad:  #c42a6e;
+  /* Lightness ramp ok > warn > bad (see the header comment). */
+  --ok:   #5cf0a6;
+  --warn: #ffa040;
+  --bad:  #ff4458;
+  /* A solid danger fill (STOP, CONFIRM & SUBMIT, an armed RUN NOW) is too
+     light at --bad to carry white text (3.4:1). It takes this deeper red,
+     with --on-fill as its label (5.0:1), and still clears 3:1 against the
+     card as a shape. */
+  --bad-fill: #d42a45;
+  --on-fill:  #ffffff;
 
-  /* --- globe surface -------------------------------------------------- */
-  /* These stay dark: they paint the instrument window, not the page. None of
-     them is a data hue — the globe is the ground the three data hues are read
-     against, so these are allowed to be blue-green without competing with
-     --track.
+  /* Tints sit UNDER text of their own hue (chips, pills, selected rows, armed
+     buttons); -line is their border. Literal rgba, not color-mix(), so they
+     work on every engine and composite the same over --panel, --sunk or
+     --chrome. Every hue-on-own-tint pairing clears 4.5:1 (scripted) over
+     --panel, --sunk and --chrome. NOT over the header's lighter top stop
+     (--chrome-hi): a header chip paints its tint over --sunk, never straight
+     onto the header gradient (see SPEC A3). */
+  --track-tint:    rgba(51, 228, 255, .12);
+  --contact-tint:  rgba(255, 194, 61, .12);
+  --observer-tint: rgba(255, 82, 163, .12);
+  --ok-tint:       rgba(92, 240, 166, .12);
+  --warn-tint:     rgba(255, 160, 64, .12);
+  --bad-tint:      rgba(255, 68, 88, .12);
+  --bad-wash:      rgba(255, 68, 88, .06);   /* danger blocks, warn bars */
+  --track-line:    rgba(51, 228, 255, .50);
+  --contact-line:  rgba(255, 194, 61, .50);
+  --ok-line:       rgba(92, 240, 166, .50);
+  --warn-line:     rgba(255, 160, 64, .55);
+  --bad-line:      rgba(255, 68, 88, .80);   /* coral is the darkest state: it needs more share for 3:1 */
 
-     The first four are painted into the canvas texture that carries the globe
-     when there is no NASA imagery on disk. The last three apply to whichever
-     surface is up. */
-  --globe-ocean: #0b2033;
-  --globe-land:  #2c4437;
-  --globe-coast: #496b56;
-  --globe-grat:  #27455a;
+  /* Inks for things painted directly ON a void window (camera badge,
+     waterfall badge, placeholders). They used to be locals in cameras.css and
+     panels.css that brightened the light theme's state colours back up; on a
+     dark theme the page tokens already work there. DELETE those locals, or
+     they shadow these. */
+  --on-void-ink:  var(--ink-2);
+  --on-void-ok:   var(--ok);
+  --on-void-warn: var(--warn);
+  --on-void-bad:  var(--bad);
+  --on-void-cool: var(--track);
 
-  /* The limb. A back-faced shell brightened at grazing angles, additive, so
-     this is the colour of the ring just outside the planet's silhouette and
-     nothing else — it never lands flat on the disc. */
-  --globe-atmo:  #3f8fb4;
-  /* Phong specular for the drawn surface: near-black on purpose. A drawn
-     diagram with a gloss highlight on it reads as a bug. */
-  --globe-spec:  #0d1820;
-  /* Sun glint on water, for the photographic surface only. Desaturated so that
-     a bright spot on the ocean cannot be mistaken for a fourth data hue. */
-  --globe-glint: #cfe4ee;
+  /* --- frames: void windows and the Grafana embeds -------------------- */
+  /* A void window's bezel: lighter than both card and void, so it reads as a
+     machined rim around a screen, never as a seam. */
+  --void-edge:  #17283f;
+  /* Behind a badge or caption painted ON a void window. .88: the badge must
+     hold its state ink at AA over the brightest pixel a video can put under
+     it (a floodlight is white); at the old .72 --bad fell to 2.6:1 there. */
+  --void-scrim: rgba(1, 4, 10, .88);
+  /* Grafana's OWN dark-theme colours (Grafana 8+), not palette colours: they
+     must match a cross-origin iframe we cannot restyle. --graf-panel paints
+     the cell and the "Powered by Grafana" mask. If the team's instance
+     changes theme or version, these are the values to change. DELETE the
+     locals in .graf-cell (layout.css), or they shadow these. */
+  --graf-panel:  #181b1f;
+  --graf-canvas: #111217;
+  /* The bezel between our navy card and Grafana's neutral near-black: close
+     to both in lightness, so it describes an edge without drawing a line.
+     The brackets do the framing. */
+  --graf-edge:   #222b38;
 
-  --shadow: 0 1px 2px rgba(14, 26, 31, .06), 0 10px 26px -18px rgba(14, 26, 31, .34);
+  /* --- HUD ------------------------------------------------------------ */
+  /* One structural steel azure. Decoration only: it never marks data or
+     state. Brackets on windows, the header horizon, the panel index tick and
+     channel number. */
+  --hud:       #6cb8e6;
+  --hud-line:  rgba(108, 184, 230, .55);   /* brackets, horizon: 3.4:1 composited */
+  --hud-faint: rgba(108, 184, 230, .16);   /* dividers inside the header */
+  --hud-grid:  rgba(108, 184, 230, .06);   /* reticle behind the camera slot */
+  --hud-len:   10px;   /* bracket arm length */
+  --hud-w:     1px;    /* bracket stroke */
+  --hud-inset: 5px;    /* bracket distance from the window's corner */
+  --hud-tick:  8px;    /* panel-title index tick */
+  /* The corner brackets, as one paintable value. Use as a whole background
+     layer list: `background: var(--hud-brackets);` on a pseudo-element that
+     covers the window, or as the FIRST layers of a window's own background
+     (`background: var(--hud-brackets), var(--starfield), var(--void);`).
+     It resolves at :root, so it is the same colour everywhere; the 4K block
+     below thickens it. */
+  --hud-brackets:
+    linear-gradient(var(--hud-line), var(--hud-line)) left var(--hud-inset) top var(--hud-inset) / var(--hud-len) var(--hud-w) no-repeat,
+    linear-gradient(var(--hud-line), var(--hud-line)) left var(--hud-inset) top var(--hud-inset) / var(--hud-w) var(--hud-len) no-repeat,
+    linear-gradient(var(--hud-line), var(--hud-line)) right var(--hud-inset) top var(--hud-inset) / var(--hud-len) var(--hud-w) no-repeat,
+    linear-gradient(var(--hud-line), var(--hud-line)) right var(--hud-inset) top var(--hud-inset) / var(--hud-w) var(--hud-len) no-repeat,
+    linear-gradient(var(--hud-line), var(--hud-line)) left var(--hud-inset) bottom var(--hud-inset) / var(--hud-len) var(--hud-w) no-repeat,
+    linear-gradient(var(--hud-line), var(--hud-line)) left var(--hud-inset) bottom var(--hud-inset) / var(--hud-w) var(--hud-len) no-repeat,
+    linear-gradient(var(--hud-line), var(--hud-line)) right var(--hud-inset) bottom var(--hud-inset) / var(--hud-len) var(--hud-w) no-repeat,
+    linear-gradient(var(--hud-line), var(--hud-line)) right var(--hud-inset) bottom var(--hud-inset) / var(--hud-w) var(--hud-len) no-repeat;
 
-  /* System stacks rather than a webfont: the station may sit on an isolated
-     LAN, and a Google Fonts <link> would leave the display in fallback with
-     no way to tell. Numbers are monospaced so columns of them line up. */
-  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
-          "Helvetica Neue", Arial, sans-serif;
-  --mono: "Cascadia Mono", "SF Mono", ui-monospace, "Roboto Mono", Menlo,
-          Consolas, monospace;
+  /* --- space backdrop ------------------------------------------------- */
+  /* Six layers of one soft dot each, tiled at prime-number sizes so the
+     pattern never visibly repeats. Faint and neutral (brightest .7 alpha,
+     under 2px), so nothing in the backdrop can be mistaken for the satellite
+     marker, an amber disc with a ring. Page gutters and the globe window
+     only; never behind text, never behind the camera. */
+  --starfield:
+    radial-gradient(circle at 37px 53px,   rgba(232, 242, 255, .60) 0 .7px, transparent 1.4px) 0 0 / 211px 197px,
+    radial-gradient(circle at 141px 23px,  rgba(200, 225, 255, .42) 0 .6px, transparent 1.2px) 0 0 / 263px 241px,
+    radial-gradient(circle at 89px 171px,  rgba(255, 236, 214, .36) 0 .6px, transparent 1.2px) 0 0 / 307px 283px,
+    radial-gradient(circle at 203px 119px, rgba(220, 235, 255, .50) 0 .8px, transparent 1.6px) 0 0 / 367px 331px,
+    radial-gradient(circle at 17px 287px,  rgba(190, 215, 255, .30) 0 .6px, transparent 1.2px) 0 0 / 433px 389px,
+    radial-gradient(circle at 311px 61px,  rgba(255, 255, 255, .70) 0 .9px, transparent 1.8px) 0 0 / 521px 467px;
+  /* Two cold clouds in opposite corners and a breath of cyan in the middle. */
+  --nebula:
+    radial-gradient(ellipse 70% 55% at 88% -8%,  rgba(40, 110, 255, .16), transparent 70%),
+    radial-gradient(ellipse 60% 50% at -6% 108%, rgba(130, 70, 255, .10), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 50% 45%,  rgba(51, 228, 255, .035), transparent 70%);
+  /* Behind the globe: a faint blue bloom where the planet sits, so the limb
+     has something to glow into. */
+  --void-sky:
+    radial-gradient(circle at 50% 50%, rgba(30, 80, 170, .20), transparent 62%);
 
+  /* --- elevation, sheen, glow ----------------------------------------- */
+  /* Shadows barely read on a dark page, so elevation is mostly an edge: a
+     hairline highlight on top (--elev-hi; cards and popovers, never a void
+     window) plus a deep drop. */
+  --shadow:     0 1px 2px rgba(0, 0, 0, .45), 0 14px 32px -18px rgba(0, 0, 0, .9);
+  --shadow-pop: 0 0 0 1px rgba(0, 0, 0, .5), 0 18px 40px -12px rgba(0, 0, 0, .95);
+  --elev-hi:    inset 0 1px 0 rgba(160, 210, 255, .06);
+  /* The sheen at the top of every card. Its start colour is its own token so
+     the checker can test text against the brightest point. */
+  --panel-sheen-top: rgba(90, 170, 255, .06);
+  --panel-sheen: linear-gradient(180deg, var(--panel-sheen-top), rgba(90, 170, 255, 0) 64px);
+  --chrome-fill: linear-gradient(180deg, var(--chrome-hi), var(--chrome));
+
+  /* Glows: static halos for live readings, hover and focus. Literal rgba so
+     they need no color-mix(). Garnish only: every ratio in the checker is
+     computed on the glyph colour alone. */
+  --glow-track:   0 0 12px rgba(51, 228, 255, .40);
+  --glow-contact: 0 0 14px rgba(255, 194, 61, .45);
+  --glow-ok:      0 0 12px rgba(92, 240, 166, .40);
+  --glow-warn:    0 0 12px rgba(255, 160, 64, .42);
+  --glow-bad:     0 0 12px rgba(255, 68, 88, .45);
+  --glow-readout: 0 0 10px rgba(110, 215, 255, .28);
+  --focus-ring:   0 0 0 1px var(--track), 0 0 10px rgba(51, 228, 255, .45);
+
+  /* Overlay scrim for the Station Schedule. The old rgba(14,26,31,.45) barely
+     dims a dark page. */
+  --scrim: rgba(1, 4, 12, .74);
+
+  /* --- motion --------------------------------------------------------- */
+  /* Zeroed under prefers-reduced-motion below. Any keyframe animation is
+     additionally declared ONLY inside
+     @media (prefers-reduced-motion: no-preference). */
+  --dur-1: 120ms;
+  --dur-2: 240ms;
+  --ease:  cubic-bezier(.2, .7, .2, 1);
+
+  /* --- type ----------------------------------------------------------- */
+  /* System stacks only. Ubuntu Sans / Ubuntu Sans Mono are listed because
+     they are what the station host ships. --display is the console voice
+     for panel titles, chips, tabs and the spacecraft name: condensed where
+     the platform has it (Bahnschrift on Windows, DIN on macOS, Ubuntu Sans'
+     width axis on the station). Always use it with
+     `font-stretch: var(--display-stretch)`. */
+  --sans: "Segoe UI Variable Text", "Segoe UI", "Ubuntu Sans", system-ui,
+          -apple-system, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
+  --mono: "Cascadia Mono", "SF Mono", "Ubuntu Sans Mono", ui-monospace,
+          "Roboto Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  --display: "Bahnschrift", "DIN Alternate", "Ubuntu Sans", "D-DIN",
+             "Barlow Semi Condensed", "Segoe UI", system-ui, sans-serif;
+  --display-stretch: 87.5%;     /* semi-condensed where available */
+
+  --fs-label:   10px;    /* panel titles, chips, eyebrows */
+  --fs-readout: 17px;    /* clocks */
+  --fs-hero:    22px;    /* the AOS / LOS countdown: the number read from the door */
+  --ls-label:   .18em;   /* tracking for uppercase labels */
+
+  /* --- geometry ------------------------------------------------------- */
   --gap: 10px;
   --hdr-h: 62px;
-  /* The footer band. It carries four panels abreast in equal columns — decoded
-     frames, the satellite selector, the 5024 feed and the Grafana embeds — so
-     there is one number here and the widths follow from it. Everything this
-     buys is height: rows in the frame list, entries in the feed, and the room
-     the embeds need to sit two-by-two rather than in a thin file. The row
+  /* The footer band. Four panels abreast in equal columns: decoded frames,
+     the satellite selector, the 5024 feed and the Grafana embeds. The row
      template in layout.css supplies the floor. */
   --graf-h: 240px;
-  --radius: 4px;
-
-  /* --- legacy aliases, so older rules keep working -------------------- */
-  --bg:        var(--surface);
-  --panel-2:   var(--sunk);
-  --line:      var(--rule);
-  --line-soft: var(--rule-soft);
-  --text:      var(--ink);
-  --muted:     var(--ink-3);
-  --dim:       var(--ink-4);
-  --accent:    var(--track);
-  --accent-2:  var(--contact);
-  --night:     rgba(16, 34, 44, .18);
+  /* Near-square: hardware, not a consumer app, and the brackets sit true.
+     Chips and pills use 2px, never 10px. */
+  --radius: 3px;
 }
 
-* { box-sizing: border-box; }
+/* ═══ THEMES ═════════════════════════════════════════════════════════════════
 
-html, body {
+   Tokens the theme switch added, at their SPACE values. They sit in their own
+   block so the one above stays exactly the live console. Each value here is
+   what space already painted, now named so another theme can differ. */
+:root {
+  /* Keylines round canvas markers and the halo behind a canvas label: the
+     colour furthest from --ink. */
+  --scope-halo:       var(--void);
+  /* The satellite while it is out of view: the same disc as in view, in a
+     neutral rather than a data hue (canvas.js palette() polarSatOut), on the
+     polar plot. Space draws it in --ink-4. It
+     is a mark, not text, so a theme can draw it dimmer than any ink, which
+     is how night keeps it off the track it sits on. Every pair of marks the
+     canvases draw together is checked under colour-vision simulation
+     (theme-tokens.test.mjs, SCENES). */
+  --polar-sat-out:    var(--ink-4);
+  /* Selected text (was a literal in ::selection below). */
+  --selection:        rgba(51, 228, 255, .32);
+  /* The state rims of the badges on the camera and waterfall pictures
+     (cameras.css .cam-badge, panels.css .wf-badge). A rim is painted over
+     the badge's --void-scrim, so like the inks beside it it needs an on-void
+     form: daylight's page -line tokens are dark, for paper, and vanish
+     there. On the dark themes these are the page -line tokens. */
+  --on-void-ok-line:   var(--ok-line);
+  --on-void-warn-line: var(--warn-line);
+  --on-void-bad-line:  var(--bad-line);
+  --on-void-cool-line: var(--track-line);
+  /* The ring that seats a Grafana tile on its card (was a literal in
+     layout.css .graf-cell). */
+  --graf-ring:        rgba(0, 0, 0, .35);
+  /* The Grafana cell's own ground, under a frame still loading: Grafana's
+     panel colour, so loaded and loading look the same. Night filters the
+     frame but not the cell (its brackets must keep their colour), so night
+     sets this to what the filter turns --graf-panel into. */
+  --graf-ground:      var(--graf-panel);
+  /* Pictures we cannot recolour (camera, waterfall, Grafana) go through this
+     CSS filter; only night sets one. The Grafana frame and its badge mask
+     take their own, --raster-filter-graf, so night can dim the camera and
+     the waterfall further than Grafana's text can go and still read. */
+  --raster-filter:    none;
+  --raster-filter-graf: none;
+}
+
+/* The Space swatch in the theme picker (css/settings.css .theme-swatch). The
+   other themes' blocks paint their own swatch through a second selector; the
+   live :root cannot take one without changing, so the few tokens a swatch
+   paints with are repeated here (theme-tokens.test.mjs holds them equal). */
+.theme-swatch[data-theme="space"] {
+  --panel:    #0a1426;
+  --rule-ctl: #54729a;
+  --ink:      #e1eaf5;
+  --track:    #33e4ff;
+  --contact:  #ffc23d;
+  --observer: #ff52a3;
+}
+
+/* ═══ DAYLIGHT: white cards, dark ink ════════════════════════════════════════
+
+   For a sunlit room or a projector, where the dark space console is a
+   mirror. The light palette this console had before the space theme
+   (6f40c3a), extended to every token the space theme added. Where a
+   6f40c3a value is kept it is written as it was; where the contrast or
+   colour-vision checks moved one, the 6f40c3a value is in the comment
+   beside it. The reasons, in short:
+     - 6f40c3a's --ink-4 (#7c8c95, 3.4:1 on white) carried only disabled text;
+       it now carries .hint text, so it is AA on every ground, a pressed key
+       (--chrome-2) included, which leaves it barely lighter than --ink-3;
+     - the data and state hues are deepened, same hue, until each reads as
+       text on every ground and on its own tint; and --warn / --bad, which
+       6f40c3a shared with --contact / --observer, are now hues of their own
+       ("imminent" is not "live", "fault" is not "us");
+     - the instrument windows stay dark (a camera at night has no light mode),
+       so every --on-void-* ink keeps its space value, written out because the
+       page inks are dark here;
+     - there is no glow (a halo on white is blur, not light);
+     - the satellite out of view is --ink-4 on the polar plot: under
+       deuteranopia --ink-2 was the station's magenta (dE00 2.1), and the two
+       sit side by side whenever a pass is near;
+     - Grafana is asked for theme=light, so its tokens are Grafana's own
+       light-theme colours. */
+
+:root[data-theme="daylight"], .theme-swatch[data-theme="daylight"] {
+  color-scheme: light;
+
+  --surface:   #f2f4f5;
+  --panel:     #ffffff;
+  --sunk:      #e9edef;
+  --chrome:    #e4eaed;
+  --chrome-hi: #eef2f4;   /* new: the header's lighter top stop */
+  --chrome-2:  #d8e0e4;
+  --void:      #0b1116;
+
+  --ink:     #0e1a1f;
+  --ink-2:   #3c4d56;
+  --ink-3:   #536169;
+  --ink-4:   #56646c;   /* 6f40c3a #7c8c95 */
+  --readout: #164a5c;
+
+  --rule:      #cbd6db;
+  --rule-soft: #dde4e8;
+  --rule-ctl:  #6f7d86;
+  --scope-line:      #6e7a80;   /* 6f40c3a drew it in --rule, 1.4:1 */
+  --scope-line-soft: #b8c2c8;   /* 6f40c3a drew it in --rule-soft, #dde4e8 */
+  --scope-halo:      #ffffff;
+
+  --track:    #00698a;   /* 6f40c3a #0086ad */
+  --contact:  #8f5208;   /* 6f40c3a #b4670f */
+  --observer: #802060;   /* 6f40c3a #c42a6e */
+
+  --ok:   #0b6b45;   /* 6f40c3a #0f7a4f */
+  --warn: #703000;   /* 6f40c3a shared --contact */
+  --bad:  #b01236;   /* 6f40c3a shared --observer */
+  --bad-fill: #b01236;
+  --on-fill:  #ffffff;
+
+  --track-tint:    rgba(0, 105, 138, .08);
+  --contact-tint:  rgba(143, 82, 8, .08);
+  --observer-tint: rgba(128, 32, 96, .08);
+  --ok-tint:       rgba(11, 107, 69, .08);
+  --warn-tint:     rgba(112, 48, 0, .08);
+  --bad-tint:      rgba(176, 18, 54, .08);
+  --bad-wash:      rgba(176, 18, 54, .05);
+  --track-line:    rgba(0, 105, 138, .75);
+  --contact-line:  rgba(143, 82, 8, .75);
+  --ok-line:       rgba(11, 107, 69, .75);
+  --warn-line:     rgba(112, 48, 0, .75);
+  --bad-line:      rgba(176, 18, 54, .75);
+  --selection:     rgba(0, 105, 138, .20);
+
+  --on-void-ink:      #c4d3e4;
+  --on-void-ok:       #5cf0a6;
+  --on-void-warn:     #ffa040;
+  --on-void-bad:      #ff4458;
+  --on-void-cool:     #33e4ff;
+  --on-void-ok-line:   rgba(92, 240, 166, .50);
+  --on-void-warn-line: rgba(255, 160, 64, .55);
+  --on-void-bad-line:  rgba(255, 68, 88, .80);
+  --on-void-cool-line: rgba(51, 228, 255, .50);
+
+  --void-edge:  #2b3a44;
+  --void-scrim: rgba(1, 4, 10, .88);
+  /* Grafana 8+ light theme: panel and canvas. */
+  --graf-panel:  #ffffff;
+  --graf-canvas: #f4f5f5;
+  --graf-edge:   #cbd6db;
+  --graf-ring:   rgba(14, 26, 31, .08);
+  --graf-ground: var(--graf-panel);
+  --raster-filter:    none;
+  --raster-filter-graf: none;
+
+  --hud:       #4a5a66;
+  --hud-line:  #6a7f8e;
+  --hud-faint: rgba(74, 90, 102, .22);
+  --hud-grid:  rgba(108, 184, 230, .06);   /* on the dark camera window */
+
+  --polar-sat-out: var(--ink-4);
+
+  /* Stars only show where the ground is dark, in the globe window; on the
+     paper page they are invisible, which is right. */
+  --starfield:
+    radial-gradient(circle at 37px 53px,   rgba(232, 242, 255, .60) 0 .7px, transparent 1.4px) 0 0 / 211px 197px,
+    radial-gradient(circle at 141px 23px,  rgba(200, 225, 255, .42) 0 .6px, transparent 1.2px) 0 0 / 263px 241px,
+    radial-gradient(circle at 89px 171px,  rgba(255, 236, 214, .36) 0 .6px, transparent 1.2px) 0 0 / 307px 283px,
+    radial-gradient(circle at 203px 119px, rgba(220, 235, 255, .50) 0 .8px, transparent 1.6px) 0 0 / 367px 331px,
+    radial-gradient(circle at 17px 287px,  rgba(190, 215, 255, .30) 0 .6px, transparent 1.2px) 0 0 / 433px 389px,
+    radial-gradient(circle at 311px 61px,  rgba(255, 255, 255, .70) 0 .9px, transparent 1.8px) 0 0 / 521px 467px;
+  --nebula:    none;
+  --void-sky:
+    radial-gradient(circle at 50% 50%, rgba(30, 80, 170, .20), transparent 62%);
+
+  --shadow:     0 1px 2px rgba(14, 26, 31, .06), 0 10px 26px -18px rgba(14, 26, 31, .34);
+  --shadow-pop: 0 0 0 1px rgba(14, 26, 31, .06), 0 18px 40px -12px rgba(14, 26, 31, .38);
+  --elev-hi:    inset 0 1px 0 rgba(255, 255, 255, .8);
+  --panel-sheen-top: rgba(255, 255, 255, 0);
+  --panel-sheen: linear-gradient(180deg, var(--panel-sheen-top), rgba(255, 255, 255, 0) 64px);
+
+  --glow-track:   0 0 0 transparent;
+  --glow-contact: 0 0 0 transparent;
+  --glow-ok:      0 0 0 transparent;
+  --glow-warn:    0 0 0 transparent;
+  --glow-bad:     0 0 0 transparent;
+  --glow-readout: 0 0 0 transparent;
+  --focus-ring:   0 0 0 1px var(--track), 0 0 0 3px rgba(0, 105, 138, .22);
+
+  --scrim: rgba(14, 26, 31, .45);
+}
+
+/* ═══ NIGHT: red on black ════════════════════════════════════════════════════
+
+   For night operations. Rod cells, which carry night vision, barely respond
+   past about 620 nm, so a display that keeps to the long end of the spectrum
+   lets an operator look at it and then back at a dark sky or a dark rack
+   without losing their dark adaptation. Every colour here is red through
+   amber: blue at most 30% of red, green at most 80%, nothing near white, and
+   dim (theme-tokens.test.mjs checks every literal in this block).
+     - Still AA everywhere: on a near-black ground, 4.5:1 needs little light.
+     - With one end of the spectrum to work with, the hues lean on lightness.
+       AA on near-black and the brightness cap leave text colours between
+       L* 51 and 73, so the six data and state hues sit on three steps, two
+       to a step and kept apart in hue within it: bright ok (amber) and
+       contact (gold), middle warn (orange) and track (coral), deep bad
+       (crimson) and observer (ochre). States keep space's ramp (ok
+       brightest, bad darkest). Any two are at least 10 apart for normal
+       vision and 4.5 under every simulated deficiency, above the other
+       themes' floor of 4; a few pairs that must also be told apart by hue
+       stay under the other themes' stricter bars (the best this band
+       allows), so night leans on what the console already guarantees: every
+       state also carries a word, a glyph or an LED shape, and every data
+       mark a shape and a place (theme-tokens.test.mjs names each such pair
+       and checks its cue).
+     - Marks that are not text can be dimmer than any ink: the satellite out
+       of view is a dim brown on the polar plot, a step below the live gold.
+     - No glow, no stars, no nebula: each is a little light for nothing.
+     - The danger fill is a bright red with BLACK text, not white text on a
+       dark red: the one solid block on the page should not be a lamp.
+     - Pictures we cannot recolour, the camera and the waterfall, go through
+       --raster-filter, which maps them to a dim red monochrome; the Grafana
+       tiles go through the same chain dimmed less (--raster-filter-graf), so
+       their stat text still reads. Grafana is asked
+       for its dark theme, so --graf-panel stays Grafana's own colour: the
+       filter turns the panel and its mask the same red together. */
+
+:root[data-theme="night"], .theme-swatch[data-theme="night"] {
+  color-scheme: dark;
+
+  --surface:   #060101;
+  --panel:     #0e0303;
+  --sunk:      #080101;
+  --chrome:    #120404;
+  --chrome-hi: #180605;
+  --chrome-2:  #1a0605;
+  --void:      #000000;
+
+  --ink:     #f0904a;
+  --ink-2:   #d8743a;
+  --ink-3:   #c8703a;
+  --ink-4:   #be6630;
+  --readout: #fa9848;
+
+  --rule:      #3a120c;
+  --rule-soft: #2a0d08;
+  --rule-ctl:  #a8402c;
+  --scope-line:      #a04430;
+  --scope-line-soft: #4a1a12;
+  --scope-halo:      #000000;
+
+  /* Three lightness steps (L* about 71 / 61 / 54), two hues on each: see
+     the header of this block. */
+  --track:    #fd5b4d;   /* middle, coral */
+  --contact:  #dcab44;   /* bright, gold */
+  --observer: #ac7629;   /* deep, ochre */
+
+  --ok:   #fc9300;   /* bright, amber */
+  --warn: #eb7000;   /* middle, orange */
+  --bad:  #ff104c;   /* deep, crimson */
+  --bad-fill: #e8382a;
+  --on-fill:  #000000;
+
+  --track-tint:    rgba(253, 91, 77, .14);
+  --contact-tint:  rgba(220, 171, 68, .14);
+  --observer-tint: rgba(172, 118, 41, .14);
+  --ok-tint:       rgba(252, 147, 0, .14);
+  --warn-tint:     rgba(235, 112, 0, .14);
+  --bad-tint:      rgba(255, 16, 76, .14);
+  --bad-wash:      rgba(255, 16, 76, .07);
+  --track-line:    rgba(253, 91, 77, .75);
+  --contact-line:  rgba(220, 171, 68, .75);
+  --ok-line:       rgba(252, 147, 0, .75);
+  --warn-line:     rgba(235, 112, 0, .75);
+  --bad-line:      rgba(255, 16, 76, .80);
+  --selection:     rgba(253, 91, 77, .30);
+
+  --on-void-ink:      var(--ink-2);
+  --on-void-ok:       var(--ok);
+  --on-void-warn:     var(--warn);
+  --on-void-bad:      var(--bad);
+  --on-void-cool:     var(--track);
+  --on-void-ok-line:   var(--ok-line);
+  --on-void-warn-line: var(--warn-line);
+  --on-void-bad-line:  var(--bad-line);
+  --on-void-cool-line: var(--track-line);
+
+  --void-edge:  #2a0d08;
+  --void-scrim: rgba(0, 0, 0, .92);
+  /* Grafana's own dark colours. The badge mask paints --graf-panel through
+     the same filter as the iframe it covers (layout.css), so it reaches the
+     screen as the same dim red. The cell around them is not filtered: its
+     bezel is a night colour, and its ground is the filtered panel itself
+     (#181b1f through --raster-filter-graf), so a frame still loading looks
+     the same as one that has. */
+  --graf-panel:  #181b1f;
+  --graf-canvas: #111217;
+  --graf-edge:   #3a120c;
+  --graf-ring:   rgba(0, 0, 0, .5);
+  --graf-ground: #240b02;
+  /* Grey first, dimmed before sepia, then turned to red; black stays black
+     and the order of light and dark is kept, so a picture still reads. The
+     saturate(6) that makes it red also drives every pixel brighter than mid
+     grey back up to full red, so a camera's sky or Grafana's white text
+     reached the wall as near-full orange, as bright as the night ink. The
+     last step halves that: white lands at luminance .07, about a fifth of
+     the ink's. The badges and captions on the pictures are not filtered (they sit
+     beside the picture, on their own scrim), so they keep their full ink.
+     The camera's burned-in clock dims with it, on purpose: the header's UTC/Bangkok clocks show the time, large and readable in Night. */
+  --raster-filter:    grayscale(1) brightness(.5) sepia(1) hue-rotate(-30deg) saturate(6) brightness(.5);
+  /* Grafana's tiles are text, not a picture: halved, a stat value fell to
+     about 2:1 on Grafana's own panel. So the frame and its badge mask take
+     the same chain with a gentler last step, the dimmest in hundredths at
+     which Grafana's stat text holds 4.5:1 on that panel as the filter leaves
+     both: white 6.29:1, its text colour #ccccdc 5.61:1, its threshold green
+     #73bf69 4.55:1 (at .96 the green is 4.47). Grafana's white lands at
+     luminance .30, under the night ink's .39.
+     A DELIBERATE NIGHT TRADE-OFF, dark adaptation first: Grafana's threshold
+     red #f2495c (2.35:1) and its secondary and disabled greys (3.43:1,
+     3.10:1) stay under 4.5:1. Red would need brightness(1.58), which takes
+     Grafana's white to luminance .51, past the night ink and the gamut's .45;
+     the disabled grey would need 1.26 (.40, past the ink). The full-colour
+     dashboard is one click away ("open full", in Grafana's own dark theme).
+     a11y-contrast.test.mjs holds both halves of this. */
+  --raster-filter-graf: grayscale(1) brightness(.5) sepia(1) hue-rotate(-30deg) saturate(6) brightness(.97);
+
+  --hud:       #c25a3a;
+  --hud-line:  #b04834;
+  --hud-faint: rgba(176, 72, 52, .30);
+  --hud-grid:  rgba(176, 72, 52, .08);
+
+  /* The satellite out of view, on the polar plot: a dim brown, so "not live"
+     is a step down in lightness from the gold "live" and from the coral
+     track it sits on. As --ink-2 it was the track for a deuteranope (1.9). */
+  --polar-sat-out: #82591a;
+
+  --starfield: none;
+  --nebula:    none;
+  --void-sky:
+    radial-gradient(circle at 50% 50%, rgba(120, 20, 10, .18), transparent 62%);
+
+  --shadow:     0 1px 2px rgba(0, 0, 0, .6), 0 14px 32px -18px rgba(0, 0, 0, .9);
+  --shadow-pop: 0 0 0 1px rgba(0, 0, 0, .6), 0 18px 40px -12px rgba(0, 0, 0, .95);
+  --elev-hi:    inset 0 1px 0 rgba(255, 80, 60, .05);
+  --panel-sheen-top: rgba(255, 70, 50, .035);
+  --panel-sheen: linear-gradient(180deg, var(--panel-sheen-top), rgba(255, 70, 50, 0) 64px);
+
+  --glow-track:   0 0 0 transparent;
+  --glow-contact: 0 0 0 transparent;
+  --glow-ok:      0 0 0 transparent;
+  --glow-warn:    0 0 0 transparent;
+  --glow-bad:     0 0 0 transparent;
+  --glow-readout: 0 0 0 transparent;
+  --focus-ring:   0 0 0 1px var(--track), 0 0 0 3px rgba(253, 91, 77, .25);
+
+  --scrim: rgba(0, 0, 0, .78);
+}
+
+/* ═══ CONTRAST: high contrast ════════════════════════════════════════════════
+
+   For a glaring room, a screen seen at an angle, or low vision. Black ground,
+   white ink, and the three data hues and three states pushed bright enough
+   that every one of them, and every ink, reads at WCAG AAA (7:1) as body text
+   on every ground, its own tint included (a11y-contrast.test.mjs).
+     - Edges do the work shadows did: rules are a mid grey that clears 3:1
+       on black, the control edge is near-white.
+     - No glow, sheen, stars or nebula: nothing soft, nothing behind text.
+     - The HUD is a neutral grey, so it cannot be read as the cyan track.
+     - The danger fill is bright red with BLACK text: white on a red dark
+       enough to carry it would not also stand off a black card.
+     - Grafana stays on its dark theme. */
+
+:root[data-theme="contrast"], .theme-swatch[data-theme="contrast"] {
+  color-scheme: dark;
+
+  --surface:   #000000;
+  --panel:     #0a0a0a;
+  --sunk:      #000000;
+  --chrome:    #121212;
+  --chrome-hi: #1a1a1a;
+  --chrome-2:  #242424;
+  --void:      #000000;
+
+  --ink:     #ffffff;
+  --ink-2:   #f0f0f0;
+  --ink-3:   #e0e0e0;
+  --ink-4:   #d0d0d0;
+  --readout: #e8fbff;
+
+  --rule:      #8f8f8f;
+  --rule-soft: #5a5a5a;
+  --rule-ctl:  #d9d9d9;
+  --scope-line:      #a6a6a6;
+  --scope-line-soft: #4a4a4a;
+  --scope-halo:      #000000;
+
+  --track:    #3cc0fc;
+  --contact:  #d8c03c;
+  --observer: #ffb4d9;   /* a lighter pink than --bad: "us" is not "fault" */
+
+  --ok:   #78fcb4;
+  --warn: #fcc06c;
+  --bad:  #fc90a8;
+  --bad-fill: #ff6b6b;
+  --on-fill:  #000000;
+
+  --track-tint:    rgba(60, 192, 252, .12);
+  --contact-tint:  rgba(216, 192, 60, .12);
+  --observer-tint: rgba(255, 180, 217, .12);
+  --ok-tint:       rgba(120, 252, 180, .12);
+  --warn-tint:     rgba(252, 192, 108, .12);
+  --bad-tint:      rgba(252, 144, 168, .12);
+  --bad-wash:      rgba(252, 144, 168, .08);
+  --track-line:    rgba(60, 192, 252, .90);
+  --contact-line:  rgba(216, 192, 60, .90);
+  --ok-line:       rgba(120, 252, 180, .90);
+  --warn-line:     rgba(252, 192, 108, .90);
+  --bad-line:      rgba(252, 144, 168, .90);
+  --selection:     rgba(60, 192, 252, .30);
+
+  --on-void-ink:      var(--ink-2);
+  --on-void-ok:       var(--ok);
+  --on-void-warn:     var(--warn);
+  --on-void-bad:      var(--bad);
+  --on-void-cool:     var(--track);
+  --on-void-ok-line:   var(--ok-line);
+  --on-void-warn-line: var(--warn-line);
+  --on-void-bad-line:  var(--bad-line);
+  --on-void-cool-line: var(--track-line);
+
+  --void-edge:  #8f8f8f;
+  --void-scrim: rgba(0, 0, 0, .92);
+  --graf-panel:  #181b1f;
+  --graf-canvas: #111217;
+  --graf-edge:   #8f8f8f;
+  --graf-ring:   rgba(0, 0, 0, .6);
+  --graf-ground: var(--graf-panel);
+  --raster-filter:    none;
+  --raster-filter-graf: none;
+
+  --hud:       #c4c4c4;
+  --hud-line:  #c4c4c4;
+  --hud-faint: rgba(196, 196, 196, .40);
+  --hud-grid:  rgba(196, 196, 196, .10);
+
+  /* The satellite out of view in near-white on the polar plot: --ink-4
+     there was 4.3 from the pink antenna under deuteranopia. */
+  --polar-sat-out: var(--ink-2);
+
+  --starfield: none;
+  --nebula:    none;
+  --void-sky:  none;
+
+  --shadow:     0 0 0 transparent;
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, .6);
+  --elev-hi:    inset 0 0 0 transparent;
+  --panel-sheen-top: rgba(255, 255, 255, 0);
+  --panel-sheen: linear-gradient(180deg, var(--panel-sheen-top), rgba(255, 255, 255, 0) 64px);
+
+  --glow-track:   0 0 0 transparent;
+  --glow-contact: 0 0 0 transparent;
+  --glow-ok:      0 0 0 transparent;
+  --glow-warn:    0 0 0 transparent;
+  --glow-bad:     0 0 0 transparent;
+  --glow-readout: 0 0 0 transparent;
+  --focus-ring:   0 0 0 2px var(--track);
+
+  --scrim: rgba(0, 0, 0, .85);
+}
+
+/* A 4K wall is read from further away: heavier brackets. */
+@media (min-width: 2400px) {
+  :root { --hud-len: 14px; --hud-w: 2px; --hud-inset: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-1: 0ms; --dur-2: 0ms; }
+}
+
+/* The in-pass lamp. Declared here so every stylesheet shares one rhythm;
+   USED only inside @media (prefers-reduced-motion: no-preference). Opacity
+   only: nothing moves or scales on a display left running for months. */
+@keyframes gs-breathe {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: .5; }
+}
+
+* {
+  box-sizing: border-box;
+  /* Firefox, and Chromium 121+ (which then ignores the ::-webkit rules). The
+     thumb is --rule-ctl so a scroll region is findable at 3:1. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-ctl) transparent;
+}
+
+/* html keeps the plain page colour and the same overflow as body (layout.css
+   releases both together below 1000px and on short screens). The stars are
+   painted once, on body. */
+html {
   margin: 0;
   height: 100%;
   background: var(--surface);
+  overflow: hidden;            /* wall display: released below 1000px */
+}
+body {
+  margin: 0;
+  height: 100%;
+  /* The room: stars, then nebula, then the page colour. Visible in the
+     gutters between cards, which is where it belongs: a console, not a
+     screensaver. */
+  background: var(--starfield), var(--nebula), var(--surface);
   color: var(--ink);
   font: 13px/1.5 var(--sans);
   -webkit-font-smoothing: antialiased;
@@ -122,18 +805,37 @@ html, body {
 
 h1, h2 { margin: 0; font-weight: 600; }
 
-/* Every number on the page: monospaced and tabular, so a digit changing does
-   not shift the ones beside it. A readout that jitters is hard to read at a
-   glance, which is the only way a wall display is ever read. */
+/* Every number on the page: tabular, so a digit changing does not shift the
+   ones beside it. A readout that jitters is hard to read at a glance, which
+   is the only way a wall display is ever read. */
 b, .num, input[type="number"] { font-variant-numeric: tabular-nums; }
 
 .muted { color: var(--ink-3); }
-.hint  { margin-left: auto; color: var(--ink-4); font-weight: 400; letter-spacing: 0; }
+/* Panel titles are uppercase now; a hint inside one is data ("50m coast",
+   "3 h ago") and keeps its own case and spacing. */
+.hint  {
+  margin-left: auto; color: var(--ink-4); font-weight: 400;
+  letter-spacing: 0; text-transform: none;
+}
+
+::selection { background: var(--selection); color: var(--ink); }
+
+/* Night: a native <select>'s open list is drawn by the platform in its own
+   dark greys and white text, the last white light on the page. Where the
+   platform honours option styling (Chromium on Windows and Linux, Firefox),
+   the list takes the night chrome and ink instead. Every other theme keeps
+   the platform's list, which its color-scheme already matches. */
+:root[data-theme="night"] option { background: var(--chrome); color: var(--ink); }
+
+/* opacity:1 matters: Firefox fades placeholders to .54 by default, and the
+   5.9:1 figure for --ink-4 on --sunk assumes full opacity. */
+::placeholder { color: var(--ink-4); opacity: 1; }
+
+/* A visible focus everywhere by default; components may refine it. */
+:focus-visible { outline: 2px solid var(--track); outline-offset: 2px; }
 
 /* Announced to screen readers, invisible to everyone else — for status text
-   that has a visible equivalent already on screen (a table, a summary line)
-   so the live region can stay short instead of forcing a full re-read of a
-   table that can run to dozens or hundreds of rows. */
+   that has a visible equivalent already on screen. */
 .sr-only {
   position: absolute;
   width: 1px; height: 1px;
@@ -144,6 +846,8 @@ b, .num, input[type="number"] { font-variant-numeric: tabular-nums; }
   border: 0;
 }
 
+/* Older WebKit/Blink scrollbars: a slate thumb that lights under the pointer. */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 4px; }
+::-webkit-scrollbar-thumb { background: var(--rule-ctl); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--hud); }
 ::-webkit-scrollbar-track { background: transparent; }

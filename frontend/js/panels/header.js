@@ -69,6 +69,9 @@ function paintChips() {
   for (const chip of document.querySelectorAll('.chip')) {
     const state = store.status[chip.dataset.chip];
     chip.className = 'chip' + (state ? ` ${state}` : '');
+    // The LED's shape and hue carry the state on screen (layout.css); the
+    // title names it in words for a pointer user.
+    chip.title = `${(chip.dataset.chip || 'status').toUpperCase()}: ${state || 'unknown'}`;
     if (chip.dataset.chip === 'tle' && store.tle) {
       chip.textContent = `TLE ${store.tle.age_days.toFixed(1)}d`;
     }

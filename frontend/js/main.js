@@ -11,7 +11,7 @@ import { api } from './core/api.js';
 import { ws } from './core/ws.js';
 import { store, set, setStatus } from './core/store.js';
 import { Orbit } from './lib/orbit.js';
-import { Map2D } from './panels/map2d.js';
+import { mountSattrackEmbeds, setEmbedSatellite } from './panels/sattrack-embed.js';
 import { PolarPlot, paintRotatorReadout } from './panels/rotator.js';
 import { mountCameras } from './panels/cameras.js';
 import { mountHeader } from './panels/header.js';
@@ -22,14 +22,22 @@ import { mountSatnogs } from './panels/satnogs.js';
 import { mountControl, tickControl } from './panels/control.js';
 import { mountRadio } from './panels/radio.js';
 import { mountTelemetry } from './panels/telemetry.js';
-import { mountSchedule } from './panels/schedule.js';
+// ?v= on this import too: Caddy sends no Cache-Control, so a browser can keep
+// serving an old schedule.js after main.js itself was re-fetched.
+import { mountSchedule } from './panels/schedule.js?v=20261220-sched-redesign';
+import { mountTheme } from './panels/theme.js';
 
 let orbit = null;
-let map = null;
 let polar = null;
-let globe = null;
 
 async function boot() {
+  // --- theme -------------------------------------------------------------
+  // Before config, because it needs nothing from the backend: the picker
+  // under ⚙ works even while the station is unreachable. theme-boot.js
+  // already put the right theme on screen; this wires the picker, Auto and
+  // other tabs to it.
+  mountTheme();
+
   // --- config ------------------------------------------------------------
   try {
     set('config', await api.config());
@@ -55,19 +63,10 @@ async function boot() {
   // Cameras first — they are why the operator is looking at this screen.
   mountCameras();
 
-  map = new Map2D(document.getElementById('map2d'));
   polar = new PolarPlot(document.getElementById('polar'));
 
-  // three.js is 1.3 MB — far less than the Cesium build this replaced, but
-  // still worth keeping off a phone that is only here for the camera. Note the
-  // module is assigned before mountGlobe resolves, so tick() can call into it
-  // mid-construction; globe3d guards that itself.
-  if (store.config.features?.globe3d && window.innerWidth > 1000) {
-    import('./panels/globe3d.js').then(async (mod) => {
-      globe = mod;
-      await mod.mountGlobe();
-    }).catch((err) => console.warn('[globe3d]', err));
-  }
+  // Ground track and orbit are SattrackSlop's embed (two iframes).
+  mountSattrackEmbeds();
 
   await mountSatSelect(selectSatellite);
   await selectSatellite(store.config.default_norad);
@@ -76,18 +75,20 @@ async function boot() {
   setInterval(tick, 1000);
   setInterval(refreshPass, 60_000);
   window.addEventListener('resize', debounce(() => {
-    map?.draw();
     polar?.draw();
-    globe?.resizeGlobe();
   }, 150));
   tick();
 }
 
 async function selectSatellite(norad) {
+  // The embeds fetch their own element sets, so point them first: a failed
+  // TLE request here still leaves the ground track and orbit on screen.
+  setEmbedSatellite(norad);
   try {
     const tle = await api.tle(norad);
     set('tle', tle);
     set('satellite', { norad, name: tle.name });
+    setEmbedSatellite(norad, tle.name);
     setStatus('tle', tle.state === 'stale' ? 'down'
                    : tle.state === 'aging' ? 'degraded' : 'ok');
 
@@ -95,7 +96,6 @@ async function selectSatellite(norad) {
       { tle1: tle.tle1, tle2: tle.tle2, name: tle.name, norad },
       store.config.station,
     );
-    set('groundTrack', orbit.groundTrack());
     await refreshPass();
     tick();
   } catch (err) {
@@ -121,23 +121,13 @@ async function refreshPass() {
   }
 }
 
-let trackRefreshedAt = 0;
-
 function tick() {
   if (orbit) {
     const downlink = store.satellite?.norad === 67683 ? 400_630_000 : null;
     const sample = orbit.sample(new Date(), downlink);
     if (sample) set('satpos', sample);
-
-    // The ground track only needs rebuilding as the window slides.
-    if (Date.now() - trackRefreshedAt > 60_000) {
-      set('groundTrack', orbit.groundTrack());
-      trackRefreshedAt = Date.now();
-    }
   }
-  map?.draw();
   polar?.draw();
-  globe?.updateGlobe(orbit);
   paintRotatorReadout();
   tickControl();
 }

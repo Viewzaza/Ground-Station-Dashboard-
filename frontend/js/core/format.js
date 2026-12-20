@@ -30,16 +30,6 @@ export function countdown(seconds) {
 export const deg = (v, dp = 1) =>
   (v === null || v === undefined || Number.isNaN(v)) ? '—' : `${v.toFixed(dp)}°`;
 
-export const km = (v, dp = 0) =>
-  (v === null || v === undefined || Number.isNaN(v)) ? '—' : `${v.toFixed(dp)} km`;
-
-export function hz(v) {
-  if (v === null || v === undefined || Number.isNaN(v)) return '—';
-  const a = Math.abs(v);
-  if (a >= 1000) return `${(v / 1000).toFixed(2)} kHz`;
-  return `${v.toFixed(0)} Hz`;
-}
-
 export function shortTime(iso, timeZone) {
   const d = new Date(iso);
   try {
