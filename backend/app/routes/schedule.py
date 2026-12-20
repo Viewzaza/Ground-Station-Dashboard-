@@ -50,22 +50,22 @@ async def last_run(request: Request) -> dict:
     next_run = service.next_auto_run()
     payload["auto_run_next_utc"] = next_run.isoformat() if next_run else None
     payload["auto_run_enabled"] = service.auto_run_enabled()
-    payload["auto_run_dry_run"] = service.auto_run_dry_run()
     return payload
 
 
 @router.post("/schedule/run")
 async def run(request: Request, body: ScheduleRunRequest) -> dict:
-    """Start a run. `dry_run` is required - see ScheduleRunRequest.
+    """Start a run that books real observations. `book: true` is required -
+    see ScheduleRunRequest. There is no dry run.
 
     Still fire-and-forget: a cold run can take minutes, so the caller polls
     GET /schedule rather than holding a request open.
     """
     service = _service(request)
     if service.is_running():
-        return {"status": "running", "dry_run": body.dry_run}
-    asyncio.create_task(service.run_plan(dry_run=body.dry_run, trigger="manual"))
-    return {"status": "started", "dry_run": body.dry_run}
+        return {"status": "running"}
+    asyncio.create_task(service.run_plan(trigger="manual"))
+    return {"status": "started"}
 
 
 @router.get("/schedule/log", response_class=PlainTextResponse)
@@ -208,7 +208,16 @@ async def campaign_commit(request: Request, body: CampaignCommitRequest) -> dict
     if service.is_running():
         return {"status": "running"}
     items = [item.model_dump() for item in body.items] if body.items is not None else None
-    asyncio.create_task(service.commit_campaign(items=items, trigger="manual"))
+    if items is not None:
+        # Answered here, not left to the background task: a stale commit
+        # writes no run record (the one on disk is the newer run that made
+        # this plan stale), so a panel polling for one would wait out its
+        # whole timeout. commit_campaign checks again under its guard.
+        stale = service.stale_commit(body.preview_generated_utc, trigger="manual")
+        if stale is not None:
+            return stale
+    asyncio.create_task(service.commit_campaign(
+        items=items, trigger="manual", preview_generated_utc=body.preview_generated_utc))
     return {"status": "started"}
 
 
@@ -217,11 +226,16 @@ async def campaign_history(request: Request) -> dict:
     return {"history": _campaign(request).get_history()}
 
 
-# Read-only, and deliberately not behind the preview/commit single-flight
-# guard: checking what is on the calendar is exactly what an operator wants
-# to do while a long run is in flight. One live read per station in the last
-# run's accepted set (typically a handful), so it answers in seconds rather
-# than the minutes a full campaign computation takes.
+# Read-only, but behind the same single-flight guard as preview and commit:
+# it answers {"status": "running"} while either is in flight, and they answer
+# the same while it is (CampaignService.verify_last_run says why). At most one
+# live read per station in the last run's accepted set - none for a station
+# whose bookings have all started, since the feed no longer lists those - and
+# never the campaign's calendar cache, because a read-back that trusts the
+# cache would only be checking our own earlier read. A throttle stops it
+# early with the rest reported "unknown" (stations_unread, stopped_reason).
+# Reads are serial at ~1.7 s each (measured on /jobs/), so on a ~200-station
+# run this request stays open for minutes.
 @router.post("/schedule/campaign/verify")
 async def campaign_verify(request: Request) -> dict:
     return await _campaign(request).verify_last_run()

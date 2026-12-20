@@ -1,10 +1,17 @@
-/* Panel chrome, shared by every tile. */
+/* Panel chrome, shared by every tile.
+
+   A card is a console module set into the dark room: one step lighter than
+   the page, a faint cold sheen across its top 64px (--panel-sheen), a
+   hairline highlight on its top edge (--elev-hi) and a deep drop. Cards never
+   carry HUD brackets. Brackets mark instrument WINDOWS (globe, camera,
+   waterfall, Grafana), and that is the whole difference between "a card" and
+   "a screen". */
 
 .panel {
-  background: var(--panel);
-  border: 1px solid var(--line);
+  background: var(--panel-sheen), var(--panel);
+  border: 1px solid var(--rule);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  box-shadow: var(--elev-hi), var(--shadow);
   padding: 9px 10px 10px;
   display: flex;
   flex-direction: column;
@@ -15,96 +22,215 @@
 
 /* .tlm sits inside the footer card rather than in one of its own, so it is not
    a .panel — but a heading that changed register at the bottom of the screen
-   would read as a different application pasted in, so it wears this one. */
+   would read as a different application pasted in, so it wears this one.
+   The console voice: condensed (where the platform has it), tracked capitals.
+   It wraps, because uppercase plus tracking is about 30% wider than the old
+   title and the hint must not be pushed off a narrow card. */
 .panel h2, .tlm h2, .fpanel h2 {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 10px;
-  letter-spacing: .16em;
-  color: var(--muted);
+  flex-wrap: wrap;
+  row-gap: 2px;
+  font: 600 var(--fs-label)/1.2 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--ink-3);
   margin-bottom: 8px;
   flex: none;
 }
+/* Channel number and index tick: "━ 01 │ GROUND TRACK". The number is a
+   fixed channel ID, counted in DOM order from .wall (layout.css), like the
+   numbered strips on a mixing desk. Pure CSS, in --hud: decoration, never a
+   data or state hue. The alt-text form (/ "") keeps screen readers from
+   announcing "zero one" before every title; the first `content` is the
+   fallback for engines without alt text. */
+.panel > h2::before, .tlm > h2::before, .fpanel > h2::before {
+  counter-increment: ch;
+  content: counter(ch, decimal-leading-zero);
+  content: counter(ch, decimal-leading-zero) / "";
+  flex: none;
+  padding: 0 7px 0 calc(var(--hud-tick) + 5px);
+  border-right: 1px solid var(--rule);
+  background: linear-gradient(var(--hud), var(--hud)) left center / var(--hud-tick) 2px no-repeat;
+  font: 600 9px/1 var(--mono);
+  letter-spacing: .04em;
+  color: var(--hud);                         /* 8.45:1 on panel */
+}
+/* Data inside a heading keeps its own case, tracking and face. */
+:is(.panel, .tlm, .fpanel) > h2 :is(.hint, b, a, select, button) {
+  text-transform: none; letter-spacing: 0;
+}
+:is(.panel, .tlm, .fpanel) > h2 .hint { font-family: var(--sans); font-stretch: normal; }
 
 .fill { flex: 1 1 auto; width: 100%; min-height: 0; display: block; }
-/* An instrument window, not a card: it keeps the dark ground. */
-.globe-host { position: relative; background: var(--void); border-radius: 4px; overflow: hidden; }
+/* An instrument window, not a card: the darkest ground on the page, framed by
+   a machined bezel (--void-edge) and HUD corner brackets, with the starfield
+   and a faint blue bloom. The ground track and orbit embeds (sattrack-embed.js)
+   are iframes in this frame; it shows until they paint. */
+.globe-host {
+  position: relative; isolation: isolate; overflow: hidden;
+  background: var(--hud-brackets), var(--starfield), var(--void-sky), var(--void);
+  border: 1px solid var(--void-edge); border-radius: var(--radius);
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, .6);
+}
+/* SattrackSlop has no link word that brings the camera closer: the globe
+   opens at 4.2 Earth radii, a small disc in a wide panel, and the map keeps
+   its 2:1 inside a margin with the slim link bar under it. So each iframe is
+   made taller than its frame and centred in it (top and bottom far out,
+   margin auto), and the frame's overflow:hidden crops what spills. The embed
+   draws for the size it is given, so the picture is drawn larger rather than
+   scaled up, and stays sharp.
+     --embed-zoom   height as a multiple of the frame's
+     --embed-max    ...but at most this many frame widths. The globe is sized
+                    by the height, so on a tall frame (the stacked layout
+                    under 1400px) the zoom alone pushes the Earth off both
+                    sides. Never shorter than the frame, so no seam shows.
+     --embed-extra  fixed pixels on top: the embed's margin and bar are fixed
+                    sizes, not proportions
+     --embed-drop   moves it down, to put the picture's centre (not the
+                    iframe's, which includes the bar) in the middle */
+.embed-frame { container-type: size; }
+.embed-frame > iframe {
+  --embed-zoom: 1; --embed-max: 99; --embed-extra: 0px; --embed-drop: 0px;
+  position: absolute; left: 0; width: 100%;
+  top: calc(-100% + var(--embed-drop)); bottom: calc(-100% - var(--embed-drop));
+  margin: auto 0;
+  height: calc(max(100cqh, min(100cqh * var(--embed-zoom), 100cqw * var(--embed-max))) + var(--embed-extra));
+  border: 0; display: block; background: transparent;
+}
+/* The Earth at about nine tenths of the frame's height (or at most of its
+   width), leaving room for a satellite and its name at the edge of the disc. */
+#globe-embed { --embed-zoom: 1.45; --embed-max: 1.3; --embed-drop: 8px; }
+/* The map's top margin (10px) and the bar under it (35px) cropped off, so
+   the map itself is as large as the frame allows at any size, poles kept. */
+#map-embed { --embed-extra: 45px; --embed-drop: 12.5px; }
 
 /* ---------- satellite selector ---------- */
 .satselect { display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1 1 auto; }
+/* Every field on the page is a sunk well with the 3:1 control edge
+   (--rule-ctl): on navy the plain --rule hairline is 1.4:1, and the edge is
+   the only thing that says "you can type here". Focus lights the edge in
+   --track and adds the focus glow; outline:none only ever travels with that
+   replacement. */
 #sat-search {
-  background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px;
-  color: var(--text); font: inherit; padding: 6px 8px;
+  background: var(--sunk); border: 1px solid var(--rule-ctl); border-radius: var(--radius);
+  color: var(--ink); font: inherit; font-family: var(--mono); padding: 6px 8px;
 }
-#sat-search:focus { outline: none; border-color: var(--accent); }
+#sat-search:focus { outline: none; border-color: var(--track); box-shadow: var(--focus-ring); }
 .sat-list {
   list-style: none; margin: 0; padding: 0; max-height: 132px; overflow-y: auto;
-  border: 1px solid var(--line-soft); border-radius: 4px;
+  border: 1px solid var(--rule-soft); border-radius: var(--radius);
 }
 .sat-list li {
   display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; cursor: pointer;
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--rule-soft);
 }
 .sat-list li:last-child { border-bottom: 0; }
-.sat-list li:hover { background: var(--sunk); }
+/* Hover comes UP towards the light (--chrome-2), the way a key lifts. */
+.sat-list li:hover { background: var(--chrome-2); }
 /* Selection is a tinted well plus a track-coloured edge marker. The marker is
    an inset shadow, not a border, so the row's text does not shift by 2px when
    the selection moves. */
 .sat-list li.selected {
-  background: rgba(0, 134, 173, .10); color: var(--track);
+  background: var(--track-tint); color: var(--track);
   box-shadow: inset 2px 0 0 var(--track);
 }
 .sat-list li.pinned .sat-name::before { content: "★ "; color: var(--warn); }
-.sat-list .sat-norad { margin-left: auto; color: var(--ink-3); font-size: 11px; }
+.sat-list .sat-norad { margin-left: auto; color: var(--ink-3); font-size: 11px; font-family: var(--mono); }
 .sat-list .sat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Forced colours drop the inset marker and replace the tint, so nothing would
+   say which row is selected. Use the platform's own selection colours, which
+   is what a High Contrast user expects a selected row to look like. The
+   row's other inks are set explicitly, so they are reset to match; this
+   block follows them so it wins the pinned star's equal-specificity rule. */
+@media (forced-colors: active) {
+  .sat-list li.selected {
+    forced-color-adjust: none;
+    background: Highlight; color: HighlightText; box-shadow: none;
+  }
+  .sat-list li.selected .sat-norad,
+  .sat-list li.selected .sat-name::before { color: HighlightText; }
+}
 
 /* ---------- next pass ---------- */
+/* Labels in --ink-3, values as phosphor readouts in mono. The progress bar is
+   a sunk slot with the orbit hue filling it: it IS the pass along the track. */
 .pass-card { display: flex; flex-direction: column; gap: 6px; }
 .pass-row { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
-.pass-row span { color: var(--muted); }
-.pass-row b { font-variant-numeric: tabular-nums; font-weight: 600; }
-.pass-bar { height: 4px; background: var(--sunk); border-radius: 2px; overflow: hidden; }
-.pass-bar i { display: block; height: 100%; width: 0; background: var(--accent); }
-.pass-el { color: var(--accent); }
-.pass-el.low { color: var(--warn); }
+.pass-row span { color: var(--ink-3); }
+.pass-row b {
+  font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 500;
+  color: var(--readout);
+}
+.pass-bar {
+  height: 4px; background: var(--sunk); border-radius: 2px; overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--rule-soft);
+}
+.pass-bar i { display: block; height: 100%; width: 0; background: var(--track); box-shadow: var(--glow-track); }
+/* MAX EL is a <b> too, so these need the extra class to beat `.pass-row b`. */
+.pass-row b.pass-el { color: var(--track); }
+/* Below the station's scheduling floor: amber AND the word, because the hue
+   alone was the only cue (passes.js also sets a title saying why). */
+.pass-row b.pass-el.low { color: var(--warn); }
+.pass-row b.pass-el.low::after {
+  content: "\00A0LOW";
+  font: 600 9px/1 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: .12em;
+}
 
 /* ---------- rotator ---------- */
 .polar { flex: 1 1 auto; width: 100%; min-height: 120px; display: block; }
+/* AZ / EL / ERR: small console-voice labels, phosphor mono values. */
 .rot-readout {
   display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;
-  font-size: 11px; color: var(--muted); margin-top: 6px; flex: none;
+  font: 600 9px/1.2 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: .14em; text-transform: uppercase;
+  color: var(--ink-3); margin-top: 6px; flex: none;
 }
-.rot-readout b { color: var(--text); font-variant-numeric: tabular-nums; }
+.rot-readout b {
+  font: 500 13px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0; text-transform: none;
+  color: var(--readout);
+  text-shadow: var(--glow-readout);
+}
 .rot-control { margin-top: 8px; display: flex; gap: 6px; align-items: center; flex: none; }
 
+/* Buttons are raised keys: lighter than the card (--chrome-2), the 3:1
+   control edge (--rule-ctl), the top-edge highlight, and the console voice.
+   Hover lights the edge in --track with a soft glow; nothing moves. */
 .btn {
-  background: var(--chrome-2); color: var(--text); border: 1px solid var(--line);
-  padding: 5px 11px; border-radius: 4px; font: inherit; cursor: pointer;
+  background: var(--chrome-2); color: var(--ink);
+  border: 1px solid var(--rule-ctl); border-radius: var(--radius);
+  padding: 5px 11px; cursor: pointer; box-shadow: var(--elev-hi);
+  font: 600 11px/1.2 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: .08em;
+  transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease),
+              background-color var(--dur-1) var(--ease);
 }
-.btn:hover:not(:disabled) { border-color: var(--dim); }
-.btn:disabled { opacity: .4; cursor: default; }
-/* Filled, not tinted: on paper a destructive control earns the ink. */
-.btn-danger { background: var(--bad); border-color: var(--bad); color: #fff; }
-.btn-danger:hover:not(:disabled) { border-color: var(--ink); }
+.btn:hover:not(:disabled) { border-color: var(--track); box-shadow: var(--elev-hi), var(--glow-track); }
+.btn:disabled { opacity: .45; cursor: default; }
+/* Filled, not tinted: a destructive control is the one solid red key. The
+   fill is the deeper --bad-fill, because white on the brighter --bad is only
+   3.4:1; --on-fill on --bad-fill is 5.0:1. */
+.btn-danger { background: var(--bad-fill); border-color: var(--bad-fill); color: var(--on-fill); }
+.btn-danger:hover:not(:disabled) { border-color: var(--ink); box-shadow: var(--elev-hi), var(--glow-bad); }
 
-/* ---------- generic lists / tables ---------- */
-.rows { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; min-height: 0; }
-.row {
-  display: flex; gap: 8px; align-items: baseline; font-size: 11px;
-  padding: 3px 6px; border-radius: 3px; background: var(--panel-2);
+/* Azimuth wound past north: real information about the cable, not noise. The
+   reading itself carries the second cue: "412.0° (52.0°)" instead of "52.0°". */
+.rot-readout b.wound { color: var(--warn); text-shadow: var(--glow-warn); }
+/* A pointing error over the deadband: red, no glow, and a ◆ (the same shape
+   as a DOWN chip's LED), because the hue was the only cue. */
+.rot-readout b.err-bad { color: var(--bad); text-shadow: none; }
+.rot-readout b.err-bad::before {
+  content: "\25C6\00A0";
+  content: "\25C6\00A0" / "";
 }
-.row .when { color: var(--muted); font-variant-numeric: tabular-nums; }
-.row .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row .tag { margin-left: auto; font-size: 10px; letter-spacing: .08em; }
-.tag.good { color: var(--ok); }
-.tag.bad { color: var(--bad); }
-.tag.unknown { color: var(--ink-3); }
-.row.highlight { outline: 1px solid var(--track); }
-
-/* Azimuth wound past north: real information about the cable, not noise. */
-.rot-readout b.wound { color: var(--warn); }
-.rot-readout b.err-bad { color: var(--bad); }
 
 /* ── rotator control ──────────────────────────────────────────────────────
    The gates are always visible, never hidden behind a disabled button: an
@@ -119,64 +245,79 @@
 .ctl-gates { display: flex; flex-wrap: wrap; gap: 2px 9px; font-size: 10px; align-items: baseline; }
 .gate { letter-spacing: .02em; cursor: help; white-space: nowrap; }
 /* The markup carries the state twice — a filled ● for open, a hollow ○ for
-   shut — so colour only has to be legible, not do the work alone. --dim is a
-   disabled grey (3.5:1 on white) and was unreadable at 10px; --ink-3 is 6.4:1
-   and still reads as "not yet" beside the green. */
+   shut — so colour only has to be legible, not do the work alone. A shut gate
+   is --ink-3 (7.6:1 on the card at its brightest), not the faint --ink-4: it
+   is information ("not yet"), not a disabled control. */
 .gate-ok { color: var(--ok); }
 .gate-shut { color: var(--ink-3); }
 
 .ctl-row { display: flex; gap: 4px; align-items: center; }
-.ctl-row label { font-size: 10px; color: var(--muted); display: flex; gap: 3px; align-items: center; }
+.ctl-row label { font-size: 10px; color: var(--ink-3); display: flex; gap: 3px; align-items: center; }
 .ctl-row input {
-  width: 100%; min-width: 0; background: var(--panel-2); color: var(--text);
-  border: 1px solid var(--line); border-radius: 3px; padding: 2px 4px;
-  font: inherit; font-size: 11px; font-variant-numeric: tabular-nums;
+  width: 100%; min-width: 0; background: var(--sunk); color: var(--ink);
+  border: 1px solid var(--rule-ctl); border-radius: var(--radius); padding: 2px 4px;
+  font: inherit; font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums;
 }
+.ctl-row input:focus { outline: none; border-color: var(--track); box-shadow: var(--focus-ring); }
 
 /* Three visual registers in this row, and they must not blur into each other
-   on paper:
-     plain   — flat grey chrome, no ring.
+   on the dark card:
+     plain   — a raised key like .btn: --chrome-2, the 3:1 edge, no ring.
      armed / active — tinted field inside a doubled ring in the state's hue
        (border + inset shadow read as 2px without moving the label). The label
-       itself stays --ink: --warn and --ok as 10px text over their own tint sit
-       near 4:1, which is not enough for a control that says what the rotator
-       is doing. Hue lives in the ring, legibility in the text.
+       itself stays --ink: hue lives in the ring, legibility in the text, so a
+       control that says what the rotator is doing never depends on a state
+       colour being read as text. ACTIVE also glows: the rotator is moving.
      STOP    — the only solid fill, the only inverted label, the only lifted
-       control on the page.
+       control on the page. It takes --bad-fill with --on-fill (5.0:1); white
+       on the brighter --bad would be 3.4:1.
    Armed and active are also on different buttons (RELEASE vs TRACK), so the
-   amber/green pair never has to be told apart in isolation. */
+   amber/green pair never has to be told apart in isolation.
+   The line-height keeps the old 23px key height: the plot shrinks before
+   this row does. */
 .ctl-btn {
-  background: var(--chrome-2); color: var(--text); border: 1px solid var(--line);
-  padding: 3px 6px; border-radius: 4px; font: inherit; font-size: 10px;
-  letter-spacing: .05em; cursor: pointer; flex: 1; white-space: nowrap;
+  background: var(--chrome-2); color: var(--ink); border: 1px solid var(--rule-ctl);
+  padding: 3px 6px; border-radius: var(--radius); box-shadow: var(--elev-hi);
+  font: 600 10px/1.5 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: .08em; cursor: pointer; flex: 1; white-space: nowrap;
+  transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
-.ctl-btn:hover:not(:disabled) { border-color: var(--dim); }
-/* On white, .35 faded a blocked GO/PARK almost off the card — an operator has
-   to see that the control exists before the gates can explain why it is shut. */
+.ctl-btn:hover:not(:disabled) { border-color: var(--track); box-shadow: var(--glow-track); }
+/* A blocked GO/PARK stays clearly visible: an operator has to see that the
+   control exists before the gates can explain why it is shut. */
 .ctl-btn:disabled { opacity: .5; cursor: default; }
 .ctl-btn.armed {
-  background: rgba(180, 103, 15, .12); border-color: var(--warn); color: var(--ink);
+  background: var(--warn-tint); border-color: var(--warn); color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--warn);
 }
 .ctl-btn.active {
-  background: rgba(15, 122, 79, .12); border-color: var(--ok); color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--ok);
+  background: var(--ok-tint); border-color: var(--ok); color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ok), var(--glow-ok);
 }
 /* STOP stays enabled whatever the gates say, so it is styled to be findable. */
 .ctl-btn.stop {
-  background: var(--bad); border-color: var(--bad); color: #fff;
-  box-shadow: var(--shadow);
+  background: var(--bad-fill); border-color: var(--bad-fill); color: var(--on-fill);
+  box-shadow: var(--elev-hi), var(--shadow);
 }
-/* The plain hover would otherwise repaint a state border grey — it is more
-   specific than the state rules — which is exactly the wrong moment to lose
-   the colour. Each state keeps its own ring under the cursor. */
-.ctl-btn.armed:hover:not(:disabled)  { border-color: var(--warn); }
-.ctl-btn.active:hover:not(:disabled) { border-color: var(--ok); }
-.ctl-btn.stop:hover:not(:disabled)   { border-color: var(--ink); }
+/* The plain hover would otherwise repaint a state border in --track — it is
+   more specific than the state rules — which is exactly the wrong moment to
+   lose the colour. Each state keeps its own ring under the cursor. */
+.ctl-btn.armed:hover:not(:disabled)  { border-color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn), var(--glow-warn); }
+.ctl-btn.active:hover:not(:disabled) { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok), var(--glow-ok); }
+.ctl-btn.stop:hover:not(:disabled)   { border-color: var(--ink); box-shadow: var(--glow-bad); }
 
-.ctl-lease { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums;
-             margin-left: auto; white-space: nowrap; }
+.ctl-lease {
+  font-size: 10px; font-family: var(--mono); color: var(--ink-3);
+  font-variant-numeric: tabular-nums; margin-left: auto; white-space: nowrap;
+}
+/* The last minute of the lease: amber AND a ▲, the same "imminent" glyph as
+   the header countdown, because the hue alone was the only cue. */
 .ctl-lease.expiring { color: var(--warn); }
+.ctl-lease.expiring::before {
+  content: "\25B2\00A0";
+  content: "\25B2\00A0" / "";
+}
 .ctl-notice { font-size: 10px; color: var(--bad); line-height: 1.3; }
 
 /* The rotator panel stopped being only a plot when it grew controls. The plot
@@ -196,45 +337,62 @@
   list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
   gap: 6px; overflow-y: auto; min-height: 0;
 }
+/* Each transmitter is a sunk well with a left rail: the 3:1 control slate
+   for an ordinary row, the orbit hue for the primary downlink. */
 .rx {
-  padding: 6px 8px; border-radius: 4px; background: var(--panel-2);
-  border-left: 2px solid var(--line);
+  padding: 6px 8px; border-radius: var(--radius); background: var(--sunk);
+  border-left: 2px solid var(--rule-ctl);
 }
-.rx-primary { border-left-color: var(--accent); }
-.rx-dead { opacity: .5; }
+.rx-primary { border-left-color: var(--track); }
+/* An inactive transmitter steps back with tokens, never with opacity. A .5
+   fade took every text in the row under AA, the INACTIVE tag that says why
+   worst of all (2.2:1), and this is a list row, not a disabled control, so
+   the inactive-component exemption does not cover it. Its rail goes dashed;
+   its frequency and mode drop to --ink-3 (rules after .rx-mode below); the
+   tag stays at full --bad, 5.8:1 on --sunk. */
+.rx-dead { border-left-style: dashed; }
 
 .rx-top { display: flex; align-items: baseline; gap: 8px; }
-/* On black, --track glowed and an idle frequency in --text receded. On white
-   it is the other way round: near-black is the loudest thing on the card, so
-   an unturned frequency in --text out-shouted the tuned one. Idle rows step
-   back to --ink-2, and the live number takes --contact, the palette's
-   "happening now" hue — the one saturated value in the panel. */
+/* An untuned frequency steps back to --ink-2, so it cannot out-shout the
+   tuned one; the live number takes --contact, the palette's "happening now"
+   hue and the one saturated value in the panel, with its glow. Mono, so the
+   digits sit in fixed columns as the Doppler correction ticks. */
 .rx-freq {
-  font-size: 19px; font-variant-numeric: tabular-nums; letter-spacing: .01em;
-  color: var(--ink-2);
+  font-size: 19px; font-family: var(--mono); font-variant-numeric: tabular-nums;
+  letter-spacing: .01em; color: var(--ink-2);
 }
-.rx-freq.rx-live { color: var(--contact); }
-.rx-freq i { font-size: 10px; font-style: normal; color: var(--ink-3); margin-left: 4px; }
+.rx-freq.rx-live { color: var(--contact); text-shadow: var(--glow-contact); }
+.rx-freq i { font-size: 10px; font-style: normal; color: var(--ink-3); margin-left: 4px; text-shadow: none; }
 .rx-shift {
-  font-size: 11px; font-variant-numeric: tabular-nums; margin-left: auto;
-  white-space: nowrap;
+  font-size: 11px; font-family: var(--mono); font-variant-numeric: tabular-nums;
+  margin-left: auto; white-space: nowrap;
 }
 /* Closing raises the received frequency, receding lowers it. Colouring the two
-   differently makes the turn at TCA visible at a glance. */
+   differently makes the turn at TCA visible at a glance; the ± sign is the
+   second cue. */
 .rx-shift.up { color: var(--ok); }
 .rx-shift.down { color: var(--warn); }
 
 .rx-meta {
   display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap;
-  font-size: 10px; color: var(--muted); margin-top: 2px;
+  font-size: 10px; color: var(--ink-3); margin-top: 2px;
 }
-.rx-mode { color: var(--accent-2); letter-spacing: .06em; }
+/* The mode is a static label (FSK, AFSK ...), so it no longer spends the
+   "live" hue it used to borrow. */
+.rx-mode { color: var(--ink-2); font-family: var(--mono); letter-spacing: .06em; }
 .rx-type { color: var(--ink-3); }
 .rx-tag {
-  font-size: 9px; letter-spacing: .1em; padding: 1px 5px; border-radius: 2px;
-  border: 1px solid rgba(0, 134, 173, .45); color: var(--accent);
+  font: 600 9px/1.4 var(--mono); letter-spacing: .1em; padding: 1px 5px; border-radius: 2px;
+  border: 1px solid var(--track-line); color: var(--track);
 }
-.rx-tag.dead { border-color: rgba(196, 42, 110, .45); color: var(--bad); }
+.rx-tag.dead { border-color: var(--bad-line); color: var(--bad); }
+/* The inactive row's step back (see .rx-dead). It outranks .rx-freq.rx-live
+   too: an inactive transmitter's Doppler-corrected number is not one anyone
+   will hear, so it gives up the live hue and its glow. The ±Hz shift beside
+   it keeps its colours. --ink-3 on --sunk is 8.8:1. */
+.rx-dead .rx-freq, .rx-dead .rx-freq.rx-live, .rx-dead .rx-mode {
+  color: var(--ink-3); text-shadow: none;
+}
 
 .rx-desc {
   font-size: 10px; color: var(--ink-3); margin-top: 3px;
@@ -244,42 +402,59 @@
 
 /* ── SatNOGS activity ─────────────────────────────────────────────────── */
 .sn-station { display: flex; gap: 6px; align-items: center; font-size: 11px; flex-wrap: wrap; }
-/* A 7px dot cannot carry a state in hue alone at wall-display distance, and a
-   grey dot on white is nearly nothing. Connected is filled; off is a hollow
-   ring — filled vs empty survives both distance and colour vision. */
-.sn-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--panel);
+/* A 7px dot cannot carry a state in hue alone at wall-display distance.
+   Connected is a lit, filled LED; off is a hollow ring in a dark socket —
+   filled vs empty survives both distance and colour vision, the same shapes
+   the header chips use. */
+.sn-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sunk);
           box-shadow: inset 0 0 0 1.5px var(--ink-4); flex: none; }
-.sn-dot.on { background: var(--ok); box-shadow: inset 0 0 0 1.5px var(--ok); }
-.sn-dot.off { background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--ink-4); }
-.sn-count { margin-left: auto; color: var(--ink-3); font-size: 10px; }
+.sn-dot.on { background: var(--ok); box-shadow: inset 0 0 0 1.5px var(--ok), var(--glow-ok); }
+.sn-dot.off { background: var(--sunk); box-shadow: inset 0 0 0 1.5px var(--ink-4); }
+/* Forced colours (Windows High Contrast) set box-shadow to none and replace
+   the background, which would erase both LEDs. Opt the dot out and draw the
+   same two shapes in the system text colour: filled = on, ring = off. */
+@media (forced-colors: active) {
+  .sn-dot, .sn-dot.on, .sn-dot.off {
+    forced-color-adjust: none;
+    background: Canvas;
+    box-shadow: inset 0 0 0 1.5px CanvasText;
+  }
+  .sn-dot.on { background: CanvasText; }
+}
+.sn-count { margin-left: auto; color: var(--ink-3); font-size: 10px; font-family: var(--mono); }
 
-.sn-next { font-size: 11px; color: var(--muted); margin: 4px 0 6px; }
-.sn-next b { color: var(--text); }
-.sn-next.live { color: var(--warn); }
+.sn-next { font-size: 11px; color: var(--ink-3); margin: 4px 0 6px; }
+.sn-next b { color: var(--ink); }
+/* "observation in progress": happening now, so --contact (the words carry it
+   too). It used to be --warn, back when warn and contact were one hue. */
+.sn-next.live { color: var(--contact); }
 
 .sn-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .sn-row {
   display: flex; gap: 8px; align-items: baseline; font-size: 11px;
-  padding: 2px 5px; border-radius: 3px; background: var(--panel-2);
+  padding: 2px 5px; border-radius: 3px; background: var(--sunk);
 }
-.sn-row a { color: var(--text); text-decoration: none; overflow: hidden;
+.sn-row a { color: var(--ink); text-decoration: none; overflow: hidden;
             text-overflow: ellipsis; white-space: nowrap; }
-.sn-row a:hover { color: var(--accent); }
-.sn-time { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; flex: none; }
-.sn-status { font-size: 10px; letter-spacing: .06em; flex: none; }
+.sn-row a:hover { color: var(--track); }
+.sn-time {
+  color: var(--ink-3); font-family: var(--mono); font-variant-numeric: tabular-nums;
+  margin-left: auto; flex: none;
+}
+/* The status is a word (GOOD, FAILED, FUTURE ...), so the hue is the second
+   cue, not the only one. */
+.sn-status { font-size: 10px; font-family: var(--mono); letter-spacing: .06em; text-transform: uppercase; flex: none; }
 .sn-status.s-good { color: var(--ok); }
 .sn-status.s-bad, .sn-status.s-failed { color: var(--bad); }
 .sn-status.s-future { color: var(--ink-3); }
-.sn-data { font-size: 10px; color: var(--accent); flex: none; min-width: 14px; }
+.sn-data { font-size: 10px; color: var(--track); flex: none; min-width: 14px; }
 
 /* ── waterfall ────────────────────────────────────────────────────────────
    The other instrument window, after the globe and the camera: a near-black
-   spectrogram cropped out of the last SatNOGS observation. Same rule as those
-   two — the picture keeps --void and the white card is its bezel — and the
-   same thing to avoid: a --rule hairline around a dark image is a bright seam,
-   and a bright seam makes a spectrogram look like an <img> that failed to
-   load. The steps inward run card → shadow → dark edge → void, all downward in
-   lightness, so the frame reads as recessed rather than pasted on. */
+   spectrogram cropped out of the last SatNOGS observation. Same recipe as
+   those two: the picture sits on --void inside a machined bezel
+   (--void-edge), with an inner vignette and HUD corner brackets, so it reads
+   as a screen set into the navy card rather than an image pasted onto it. */
 
 /* The panel is a flex column; this div is what gives the frame a height to
    fill. The empty state is a plain <p class="muted">, which sits at the top of
@@ -291,17 +466,11 @@
   flex-direction: column;
 }
 
+/* The on-void inks and the bezel are tokens now (tokens.css); the old locals
+   that re-brightened the state colours for near-black are gone. */
 .wf-frame {
-  /* Locals, as on .cam-slot: an edge that is a dark step rather than a line,
-     and status inks brightened back up for near-black, because the page's
-     --ok/--bad were darkened for white paper and are unreadable here. */
-  --void-edge:    #1e2a32;
-  --on-void-ink:  #a8b8c0;
-  --on-void-ok:   #3ddc84;
-  --on-void-bad:  #ff5f6e;
-  --on-void-cool: #7fc4dd;
-
   position: relative;
+  isolation: isolate;
   display: block;
   flex: 1 1 auto;
   min-height: 64px;
@@ -309,19 +478,32 @@
   background: var(--void);
   border: 1px solid var(--void-edge);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, .6);
   text-decoration: none;
   color: var(--on-void-ink);
 }
+/* Brackets go on a layer ABOVE the spectrogram, because the img covers the
+   frame's own background. z-index 1 inside the frame's isolated stacking
+   context; the captions and the badge sit at 2, above them. */
+.wf-frame::after {
+  content: "";
+  position: absolute; inset: 0; z-index: 1;
+  pointer-events: none;
+  background: var(--hud-brackets);
+}
 /* It opens the observation on SatNOGS in a new tab, so it needs to look like a
-   target. The edge picks up --track, the palette's link hue, doubled with an
-   inset ring so it reads as 2px without the frame moving — the same trick the
-   rotator buttons use above. Nothing lights up, nothing scales. */
+   target. The edge picks up --track, the palette's link hue, with a soft
+   glow, doubled by an inset ring so it reads as 2px without the frame moving
+   — the same trick the rotator buttons use above. The ring is drawn on the
+   ::after layer too, because the img would cover an inset shadow on the
+   frame itself. Nothing scales. */
 .wf-frame:hover,
 .wf-frame:focus-visible {
   border-color: var(--track);
-  box-shadow: var(--shadow), inset 0 0 0 1px var(--track);
+  box-shadow: inset 0 0 0 1px var(--track), var(--glow-track);
 }
+.wf-frame:hover::after,
+.wf-frame:focus-visible::after { box-shadow: inset 0 0 0 1px var(--track); }
 .wf-frame:focus-visible { outline: 2px solid var(--track); outline-offset: 2px; }
 
 /* Absolutely positioned rather than in flow: the image then cannot contribute
@@ -348,51 +530,69 @@
   object-fit: fill;
   image-rendering: auto;
   background: var(--void);
+  /* Night only: the spectrogram as a dim red monochrome, brightness order
+     kept, so a burst still reads (--raster-filter, tokens.css). */
+  filter: var(--raster-filter);
 }
 
 /* Axis captions, stacked at the left edge rather than rotated: the frame is
    only ~100px tall, and a rotated label would cost more room than it explains.
-   The halo is legibility, not decoration — a bright cyan burst can pass
-   directly under either caption. */
+   A bright cyan burst or a yellow viridis band can pass directly under
+   either caption, and a blurred halo alone measured 1.6:1 over white. So each
+   caption sits on the same dense --void-scrim as .wf-badge and .cam-badge,
+   which holds --on-void-ink at AA over any pixel; the --void halo stays as a
+   soft edge. The captions sit just inside the corner brackets (9px in, 8px
+   down), above them (z-index 2). */
 .wf-axis {
   position: absolute;
-  left: 6px;
+  z-index: 2;
+  left: 9px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--void-scrim);
+  font-family: var(--mono);
   font-size: 9px;
+  line-height: 1.4;
   letter-spacing: .08em;
   color: var(--on-void-ink);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .95), 0 0 4px rgba(0, 0, 0, .85);
+  text-shadow: 0 1px 2px var(--void), 0 0 4px var(--void);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
   white-space: nowrap;
 }
-.wf-axis-y { top: 5px; }
-.wf-axis-x { bottom: 5px; }
+.wf-axis-y { top: 8px; }
+.wf-axis-x { bottom: 8px; }
 
 /* The SatNOGS vetting status, top-right and out of the way of both captions.
    Same construction as .cam-badge on the camera tile, because it is the same
-   job on the same kind of surface: small, dark scrim, bright ink. */
+   job on the same kind of surface: a small mono tag on a dense void scrim
+   (--void-scrim holds the ink at AA even over a white frame), above the
+   brackets. */
 .wf-badge {
   position: absolute;
-  top: 5px;
-  right: 6px;
-  font-size: 9px;
-  letter-spacing: .1em;
+  z-index: 2;
+  top: 8px;
+  right: 9px;
+  font: 600 9px/1.4 var(--mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
   padding: 1px 6px;
-  border-radius: 3px;
-  background: rgba(6, 10, 14, .72);
-  border: 1px solid rgba(168, 184, 192, .28);
+  border-radius: 2px;
+  background: var(--void-scrim);
+  border: 1px solid var(--void-edge);
   color: var(--on-void-ink);
   pointer-events: none;
 }
 /* good — vetted, there is signal. bad/failed — vetted bad, or the observation
    itself failed. unknown — not vetted yet, so it stays neutral and does not
    claim anything. future — scheduled, not flown; rare here, since a pass that
-   has not happened has no waterfall to show. */
-.wf-badge.s-good    { color: var(--on-void-ok);   border-color: rgba(61, 220, 132, .45); }
+   has not happened has no waterfall to show. The word is always printed; the
+   hue is the second cue. */
+.wf-badge.s-good    { color: var(--on-void-ok);   border-color: var(--on-void-ok-line); }
 .wf-badge.s-bad,
-.wf-badge.s-failed  { color: var(--on-void-bad);  border-color: rgba(255, 95, 110, .5); }
-.wf-badge.s-unknown { color: var(--on-void-ink);  border-color: rgba(168, 184, 192, .3); }
-.wf-badge.s-future  { color: var(--on-void-cool); border-color: rgba(127, 196, 221, .4); }
+.wf-badge.s-failed  { color: var(--on-void-bad);  border-color: var(--on-void-bad-line); }
+.wf-badge.s-unknown { color: var(--on-void-ink);  border-color: var(--void-edge); }
+.wf-badge.s-future  { color: var(--on-void-cool); border-color: var(--on-void-cool-line); }
 
 /* ── rig readout ──────────────────────────────────────────────────────────
    The one frequency on the page we did not compute: read back from the
@@ -401,21 +601,38 @@
    "what should we tune to" but "what is the receiver actually doing". */
 .rig {
   display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px;
-  padding: 4px 8px; border-radius: 4px; background: var(--sunk);
-  border-left: 2px solid var(--rule); font-size: 11px;
+  padding: 4px 8px; border-radius: var(--radius); background: var(--sunk);
+  border-left: 2px solid var(--rule-ctl); font-size: 11px;
 }
-.rig-label { font-size: 9px; letter-spacing: .12em; color: var(--ink-3); }
-.rig-freq { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.rig-label {
+  font: 600 9px/1.2 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3);
+}
+/* Read back from the hardware, so it is a phosphor readout like AZ/EL. */
+.rig-freq {
+  font-size: 13px; font-family: var(--mono); font-variant-numeric: tabular-nums;
+  color: var(--readout);
+}
 .rig-freq i { font-size: 9px; font-style: normal; color: var(--ink-4); margin-left: 3px; }
 .rig-note { margin-left: auto; font-size: 10px; color: var(--ink-3); white-space: nowrap; }
 
-/* Idle is the normal state between passes, so it must not look like a fault. */
-.rig-idle { opacity: .7; }
+/* Idle is the normal state between passes, so it must not look like a fault.
+   It steps back with tokens, not opacity: a .7 fade took the --ink-4 "MHz"
+   to 3.5:1. The value leaves the phosphor --readout for --ink-2; the labels
+   keep --ink-3 (8.8:1 on --sunk) and "MHz" its --ink-4 (5.9:1). */
+.rig-idle .rig-freq { color: var(--ink-2); }
 .rig-agrees { border-left-color: var(--ok); }
 .rig-agrees .rig-note { color: var(--ok); }
 /* Two independent propagators disagreeing on the downlink is worth an alarm:
-   at 9k6 FSK it is the difference between decoding a pass and missing it. */
-.rig-differs { border-left-color: var(--bad); background: var(--panel); }
+   at 9k6 FSK it is the difference between decoding a pass and missing it.
+   A red rail and a red wash over the well, and the note says DIFFERS in so
+   many words. The tint is layered over --sunk so the well stays a well
+   (--bad on it is 5.2:1). */
+.rig-differs {
+  border-left-color: var(--bad);
+  background: linear-gradient(var(--bad-tint), var(--bad-tint)), var(--sunk);
+}
 .rig-differs .rig-note { color: var(--bad); font-weight: 600; }
 
 /* ── decoded frames ───────────────────────────────────────────────────────
@@ -423,25 +640,27 @@
    first, beside the Grafana embeds that show what eventually reached InfluxDB.
 
    This is a readout of numbers, not a picture of the sky, so the well is
-   --sunk and not --void. The dark windows are reserved for the camera, the
-   globe and the waterfall, where a light ground would make a photograph look
-   like a broken image; a column of hex on near-black would just be a second
-   theme on one screen. */
+   --sunk (a recess cut into the card) and not --void. The void windows, with
+   their bezels and brackets, are reserved for the camera, the globe, the
+   waterfall and the Grafana embeds: things you look THROUGH. A column of hex
+   is something you read, so it stays part of the console. */
 .tlm { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .tlm-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 
 /* The one thing on this panel meant to be read from the far side of the room,
-   so it is set at the header's size rather than the label's, and it drops the
-   heading's wide tracking — letter-spacing on a number is how a countdown ends
-   up looking like a part code. */
+   so it is set at the header's size rather than the label's, in mono, and it
+   drops the heading's capitals and wide tracking — letter-spacing on a number
+   is how a countdown ends up looking like a part code. */
 .tlm-age {
-  font-size: 15px; font-weight: 500; letter-spacing: 0;
+  font: 500 15px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0; text-transform: none;
   color: var(--ink-2); white-space: nowrap;
 }
 /* --contact is the palette's "happening now", and it only means that if it
-   expires: a frame from the last hour is live, an older one is history and
-   steps back to plain ink. JS owns the threshold. */
-.tlm-age.live { color: var(--contact); }
+   expires: a frame from the last hour is live (and glows), an older one is
+   history and steps back to plain ink. JS owns the threshold. */
+.tlm-age.live { color: var(--contact); text-shadow: var(--glow-contact); }
 
 /* Scrolls down, never across. Every field on a row either shrinks or
    ellipsises, so a sideways scrollbar could only mean something has gone wrong
@@ -463,9 +682,11 @@
   border-bottom: 1px solid var(--rule-soft);
 }
 .tlm-row:last-child { border-bottom: 0; }
-/* On a sunk ground the hover has to come up towards the page, not down into
-   it — a darker row on a well reads as pressed, which is wrong for a link. */
-a.tlm-row:hover, a.tlm-row:focus-visible { background: var(--panel); }
+/* On a sunk ground the hover has to come UP towards the light, not down into
+   it — a darker row on a well reads as pressed, which is wrong for a link.
+   --chrome-2 is the same lift the satellite list and the buttons use; the
+   faintest ink on the row (--ink-4) still holds 4.6:1 on it. */
+a.tlm-row:hover, a.tlm-row:focus-visible { background: var(--chrome-2); }
 a.tlm-row:focus-visible { outline: 2px solid var(--track); outline-offset: -2px; }
 
 /* Our own station hearing the spacecraft is the fact this panel exists to
@@ -501,7 +722,8 @@ a.tlm-row:focus-visible { outline: 2px solid var(--track); outline-offset: -2px;
 
 /* Real decoded scalars, and the only values on the row a person did not have
    to interpret, so they get the live hue the radio panel's tuned frequency
-   uses. The chip is lifted to --panel because it sits on the sunk well. */
+   uses. The chip is lifted to --panel because it sits on the sunk well; its
+   2px corners match every other pill on the console. */
 .tlm-vals { display: flex; gap: 4px; flex: none; }
 .tlm-val {
   font-family: var(--mono); font-size: 10px; padding: 0 5px;
@@ -527,4 +749,20 @@ a.tlm-row:focus-visible { outline: 2px solid var(--track); outline-offset: -2px;
   .tlm-row { flex-wrap: wrap; gap: 2px 8px; white-space: normal; }
   .tlm-head { margin-left: 0; flex-basis: 100%; }
   .tlm-rows { max-height: 50vh; }
+}
+
+/* On the single phone column the channel NUMBERS go and the index tick
+   stays. Two reasons: the column reorders the panels (camera first, map
+   sixth), so DOM-order IDs would read 02, 04, 05 ... 01, 03 down the page,
+   which looks like a fault; and layout.css gives the globe panel
+   content-visibility:auto there, whose style containment restarts any
+   counter inside it, so the globe would show a second "01". */
+@media (max-width: 1000px) {
+  .panel > h2::before, .tlm > h2::before, .fpanel > h2::before {
+    counter-increment: none;
+    content: "";
+    width: var(--hud-tick); height: 2px; padding: 0;   /* an empty item has no line box */
+    border-right: 0;
+    background: var(--hud);
+  }
 }

@@ -2,51 +2,58 @@
    wall — so it is the display's centre of gravity and everything else works
    around it.
 
-   The page is paper; this is a window cut into it. A rooftop camera at night is
-   near-black whatever the theme says, so the slot keeps --void and the white
-   card around it becomes the bezel. The thing NOT to do is ring a dark
-   rectangle with a --rule hairline: a light line between white chrome and a
-   dark picture is a seam, and a seam makes the tile read as a broken <img>
-   rather than as a view. Every step inward from the card therefore goes DOWN in
-   lightness — card, shadow, dark edge, void — which is how a recessed screen
-   actually behaves. Same reasoning, and the same construction, as .graf-cell in
-   layout.css. */
+   It is an INSTRUMENT WINDOW, like the globe and the waterfall: a view onto
+   something outside the console, not a card on it. A rooftop camera at night is
+   near-black whatever the theme says, so the slot is --void, the darkest thing
+   on screen, and the navy card around it is the panel it is set into. Three
+   things tell a window from a card, and only windows get them (see the header
+   of tokens.css):
+     - a machined bezel, --void-edge, lighter than both card and void, so it
+       reads as a rim around a screen and never as a seam;
+     - an inset shadow, so the picture sits BEHIND the face of the console;
+     - HUD corner brackets (--hud-brackets) in the steel-azure decoration hue,
+       which is never data and never state.
+   Same construction as .globe-host, .wf-frame and .graf-cell. */
 
 .panel.cam { padding-bottom: 9px; }
 
 .cam-slot {
-  /* Two sets of locals, both of which exist only against --void and so are
-     deliberately not tokens.
-
-     --void-edge is kin to --graf-edge: a near-black step just above the ground,
-     enough to describe the frame's edge, never bright enough to be a line.
-
-     The state inks are the other half of the problem. --ok/--warn/--bad were
-     darkened for white paper — #0f7a4f is about 1.6:1 on --void, i.e. invisible
-     — and the badge below sits ON the video, so it needs them to go the other
-     way instead. These three are the dark theme's original values, kept for
-     exactly the surface they were chosen for and scoped to the slot so they
-     cannot leak back onto the page. */
-  --void-edge:    #1e2a32;
-  --on-void-ink:  #a8b8c0;
-  --on-void-ok:   #3ddc84;
-  --on-void-warn: #ffb020;
-  --on-void-bad:  #ff5f6e;
-
   position: relative;
+  /* Its own stacking context, so the brackets and badges below layer against
+     the video inside this window and never against the rest of the page. */
+  isolation: isolate;
   flex: 1 1 auto;
   min-height: 0;
-  background: var(--void);
+  /* A faint reticle behind the picture. It shows only while the slot holds a
+     status line instead of a picture ("connecting…", "camera service
+     unreachable", "no streams configured"): the stream element and the
+     snapshot image paint --void over it the moment they mount (see below).
+     Decoration, in --hud-grid (6% steel azure), never a reading. */
+  background:
+    linear-gradient(var(--hud-grid) 1px, transparent 1px) 50% 50% / 48px 48px,
+    linear-gradient(90deg, var(--hud-grid) 1px, transparent 1px) 50% 50% / 48px 48px,
+    var(--void);
   border: 1px solid var(--void-edge);
   border-radius: var(--radius);
-  /* The theme's single elevation, doing here what it does for the grafana
-     cells: seating the dark tile into the card rather than letting it butt up
-     against it. No second shadow, no glow. */
-  box-shadow: var(--shadow);
+  /* Inset, not a drop: the picture is recessed into the console. */
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, .6);
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* The HUD corner brackets. On a pseudo-element rather than in the slot's own
+   background, because the video and the image cover the background. Above the
+   picture (z-index 1), below the badge and the note (z-index 2), and never in
+   the way of a click: double-click-to-fullscreen lands on the slot. */
+.cam-slot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--hud-brackets);
 }
 
 /* go2rtc's custom element renders a <video> inside itself. All three carry the
@@ -64,45 +71,61 @@
   display: block;
   background: var(--void);
 }
+/* The night theme turns the picture into a dim red monochrome
+   (--raster-filter, tokens.css): a floodlit frame is the brightest, bluest
+   thing a camera can put on the wall, and the filter ends by halving the
+   light, so a bright sky stays well under the night ink. `none` in every
+   other theme. On the slot's direct children only, so the <video> inside
+   go2rtc's element is not filtered twice, and so the badge and the note,
+   which sit beside the picture in the slot, keep their full ink. */
+.cam-slot > video-stream,
+.cam-slot > video,
+.cam-slot > img {
+  filter: var(--raster-filter);
+}
 
-/* "connecting…" / "camera unreachable", set on the dark ground, so it takes a
-   light ink — --ink-3 is a paper grey and vanishes here.
-   Left unscoped rather than nested under .cam-slot because globe3d.js reuses
-   this class for its own fallback line inside .globe-host, which is the same
-   kind of dark window and has the same problem. */
+/* "connecting…" / "camera unreachable", set on the void ground in the
+   on-void ink (--ink-2, 13:1 there). Lower case, in the console's mono:
+   it is a status line, not a title. */
 .cam-placeholder {
   margin: 0;
   padding: 12px;
-  color: var(--on-void-ink, #a8b8c0);
+  color: var(--on-void-ink);
+  font-family: var(--mono);
   font-size: 11px;
   letter-spacing: .1em;
   text-align: center;
 }
 
 /* Small, and kept small: it is a label on a picture, not a readout. The scrim
-   is dark rather than page-coloured so the badge survives a floodlit wall or a
-   headlight passing under it without becoming a chip of white chrome stamped
-   into the image. */
+   is near-void at .88 so the badge holds its state ink at AA even over the
+   brightest pixel a video can put under it: a floodlit wall or a headlight
+   passing under it. At the old .72, --bad fell to 2.6:1 over white. */
 .cam-badge {
   position: absolute;
-  top: 6px;
-  left: 6px;
-  font-size: 9px;
+  z-index: 2;
+  top: 8px;
+  left: 9px;
+  font: 600 9px/1.4 var(--mono);
   letter-spacing: .12em;
+  text-transform: uppercase;
   padding: 2px 7px;
-  border-radius: 3px;
-  background: rgba(6, 10, 14, .72);
-  border: 1px solid rgba(168, 184, 192, .28);
+  border-radius: 2px;
+  background: var(--void-scrim);
+  border: 1px solid var(--void-edge);
   color: var(--on-void-ink);
   pointer-events: none;
 }
 /* live — a picture off the camera we asked for.
    fallback — degraded: still a picture, but off the sub stream or a snapshot.
    down — a fault; nothing is coming.
-   The badge also carries the word, so the hue never has to work alone. */
-.cam-badge.live     { color: var(--on-void-ok);   border-color: rgba(61, 220, 132, .45); }
-.cam-badge.fallback { color: var(--on-void-warn); border-color: rgba(255, 176, 32, .45); }
-.cam-badge.down     { color: var(--on-void-bad);  border-color: rgba(255, 95, 110, .5); }
+   The badge also carries the word, so the hue never has to work alone. The
+   state rims are the on-void -line tokens (the page ones on the dark themes,
+   the space ones on daylight, whose page rims are for paper), all at least
+   3:1 against the scrim over any frame (a11y-contrast.test.mjs, windows). */
+.cam-badge.live     { color: var(--on-void-ok);   border-color: var(--on-void-ok-line); }
+.cam-badge.fallback { color: var(--on-void-warn); border-color: var(--on-void-warn-line); }
+.cam-badge.down     { color: var(--on-void-bad);  border-color: var(--on-void-bad-line); }   /* 4.71:1 even over a white frame */
 
 /* The sentence explaining why there is no picture, when the bridge has told us.
    Lower case running text: the badge above it is the thing read from across the
@@ -119,28 +142,31 @@
    the fault would defeat having it. */
 .cam-note {
   position: absolute;
-  top: 28px;
-  left: 6px;
-  right: 6px;
+  z-index: 2;
+  top: 32px;
+  left: 9px;
+  right: 9px;
   margin: 0;
   max-width: 62ch;
   font-size: 10px;
   line-height: 1.35;
   letter-spacing: 0;
   color: var(--on-void-ink);
-  background: rgba(6, 10, 14, .72);
-  border: 1px solid rgba(168, 184, 192, .18);
-  border-radius: 3px;
+  background: var(--void-scrim);
+  border: 1px solid var(--void-edge);
+  border-radius: 2px;
   padding: 3px 7px;
   pointer-events: none;
 }
 
-/* Double-click the tile to fill the screen with it. There is no light chrome
-   left in view, so the bezel and its elevation come off with it. */
+/* Double-click the tile to fill the screen with it. There is no console left
+   in view, so the bezel, the shadow, the reticle and the HUD brackets come off
+   with it: fullscreen is the picture and nothing else. */
 .cam-slot:fullscreen {
   background: #000;
   border-color: #000;
   border-radius: 0;
   box-shadow: none;
 }
+.cam-slot:fullscreen::after { display: none; }
 .cam-slot:fullscreen video { object-fit: contain; }

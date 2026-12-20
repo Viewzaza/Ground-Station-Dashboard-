@@ -11,10 +11,6 @@ backend/data/*
 caddy_data/
 caddy_config/
 
-# vendored assets fetched by tools/fetch_vendor.sh
-frontend/js/vendor/three/
-frontend/assets/earth-*.jpg
-
 # python
 __pycache__/
 *.py[cod]

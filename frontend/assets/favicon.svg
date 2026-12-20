@@ -1,7 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="6" fill="#0b1119"/>
-  <circle cx="16" cy="16" r="9" fill="none" stroke="#37d2f0" stroke-width="1.4"/>
-  <ellipse cx="16" cy="16" rx="13" ry="5" fill="none" stroke="#8b7cf6" stroke-width="1.4"
+  <!-- Literal token values (a favicon cannot read CSS variables):
+       --void ground, --track planet ring, --hud orbit, --contact satellite. -->
+  <rect width="32" height="32" rx="6" fill="#01040a"/>
+  <circle cx="16" cy="16" r="9" fill="none" stroke="#33e4ff" stroke-width="1.4"/>
+  <ellipse cx="16" cy="16" rx="13" ry="5" fill="none" stroke="#6cb8e6" stroke-width="1.4"
            transform="rotate(-28 16 16)"/>
-  <circle cx="26" cy="10" r="2.4" fill="#3ddc84"/>
+  <circle cx="26" cy="10" r="2.4" fill="#ffc23d"/>
 </svg>

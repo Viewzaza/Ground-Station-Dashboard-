@@ -3,7 +3,7 @@
    The backend (Skyfield) remains the single source of truth for pass schedules
    — it has to be, because the antenna is driven from it and it must keep
    running with no browser open. What happens here is purely visual: current
-   position, a ground track either side of now, and the live look angles.
+   position and the live look angles, for the rotator and the radio.
 
    Two easy mistakes this module exists to prevent:
      * satellite.js returns radians and kilometres, not degrees and metres;
@@ -68,15 +68,4 @@ export class Orbit {
     };
   }
 
-  /** Sub-satellite points either side of now, for the 2D map. */
-  groundTrack(minutesBefore = 45, minutesAfter = 45, stepS = 30) {
-    const out = [];
-    const start = Date.now() - minutesBefore * 60000;
-    const total = (minutesBefore + minutesAfter) * 60000;
-    for (let t = 0; t <= total; t += stepS * 1000) {
-      const s = this.sample(new Date(start + t));
-      if (s) out.push([s.lat, s.lon]);
-    }
-    return out;
-  }
 }

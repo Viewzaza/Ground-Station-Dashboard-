@@ -55,13 +55,9 @@ async function post(path, body) {
 }
 
 export const api = {
-  health:       ()            => get('/api/health'),
   config:       ()            => get('/api/config'),
   satellites:   (q)           => get('/api/satellites', { q }),
   tle:          (norad)       => get('/api/tle', { norad }),
-  satpos:       (norad)       => get('/api/satpos', { norad }),
-  groundtrack:  (norad)       => get('/api/groundtrack', { norad }),
-  passes:       (norad, hours)=> get('/api/passes', { norad, hours }),
   nextPass:     (norad)       => get('/api/passes/next', { norad }),
   passTrack:    (passId)      => get(`/api/passes/${encodeURIComponent(passId)}/track`),
   cameras:      ()            => get('/api/cameras'),
@@ -80,9 +76,9 @@ export const api = {
   stopRotator:  ()            => post('/api/control/stop'),
 
   scheduleLastRun: ()         => get('/api/schedule'),
-  // dry_run is REQUIRED by the backend and has no default there: posting
-  // {} now gets a 422 rather than silently booking real observations.
-  runSchedule:     (dry_run)  => post('/api/schedule/run', { dry_run }),
+  // Every run books - there is no dry run. The backend requires book: true
+  // literally, so {} or a stale {dry_run: ...} gets a 422, never a booking.
+  runSchedule:     ()         => post('/api/schedule/run', { book: true }),
   scheduleLog:     (lines)    => getText('/api/schedule/log', { lines }),
   getPriorities:   ()         => get('/api/schedule/priorities'),
   savePriorities:  (entries)  => post('/api/schedule/priorities', { entries }),
@@ -102,7 +98,13 @@ export const api = {
   campaignLastRun:     ()         => get('/api/schedule/campaign'),
   runCampaignPreview:  ()         => post('/api/schedule/campaign/preview', {}),
   campaignPreview:     ()         => get('/api/schedule/campaign/preview'),
-  commitCampaign:      (items)    => post('/api/schedule/campaign/commit', { items: items || null }),
+  // previewGeneratedUtc: the stamp of the preview `items` came from, so the
+  // backend can refuse a plan something else has booked over since ("stale").
+  // Undefined is dropped by JSON.stringify, which the backend reads as "not
+  // checked".
+  commitCampaign:      (items, previewGeneratedUtc) => post('/api/schedule/campaign/commit', {
+    items: items || null, preview_generated_utc: previewGeneratedUtc || undefined,
+  }),
   campaignHistory:     ()         => get('/api/schedule/campaign/history'),
   verifyCampaign:      ()         => post('/api/schedule/campaign/verify', {}),
 };

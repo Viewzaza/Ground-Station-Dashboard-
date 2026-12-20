@@ -8,17 +8,30 @@
    would give them. So this sits above the wall, opened from the header's
    .hdr-menu button (layout.css) — deliberately not a status chip, since
    header.js's paintChips() repaints every .chip element from live status
-   data and would otherwise fight over this button's class. */
+   data and would otherwise fight over this button's class.
+
+   On the space console it is a flight-plan sheet pulled up over the desk: the
+   wall dims and blurs behind a --scrim, and the card is the same navy card as
+   the panels with a 2px rail along its top. The rail is --track in Station
+   Schedule mode and turns --bad in Network Campaign mode, alongside the tab
+   dot and the warnbar, because that mode spends other people's antenna time.
+   Everything that can create a real booking is drawn in the --bad register
+   (outlined, then a solid --bad-fill when armed); everything else is ink,
+   rules and the three data hues, used exactly as on the wall. */
 
 .schedule-overlay {
   position: fixed;
   inset: 0;
   z-index: 20;
-  background: rgba(14, 26, 31, .45);
+  /* .74 near-void: the old .45 teal wash barely dimmed a dark page. */
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: var(--gap);
+}
+@supports (backdrop-filter: blur(3px)) {
+  .schedule-overlay { backdrop-filter: blur(3px); }
 }
 /* The [hidden] attribute and this rule have equal specificity, but author CSS
    always beats the UA stylesheet's own [hidden] rule regardless of order — so
@@ -28,15 +41,24 @@
 }
 
 .schedule-card {
-  background: var(--panel);
-  border: 1px solid var(--line);
+  background: var(--panel-sheen), var(--panel);
+  border: 1px solid var(--rule);
+  border-top: 2px solid var(--track);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  box-shadow: var(--elev-hi), var(--shadow-pop);
   width: min(760px, 100%);
   max-height: min(720px, 100%);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+/* Danger mode repaints the card's top rail, alongside the tab dot and the
+   warnbar: the whole sheet says "this one books strangers' stations" before a
+   word of it is read. Keyed off the tab's own aria-selected, which
+   schedule.js already keeps current, so no JS change is needed. Engines
+   without :has() keep the --track rail; the dot and warnbar still carry it. */
+.schedule-card:has(#schedule-mode-campaign[aria-selected="true"]) {
+  border-top-color: var(--bad);
 }
 
 .schedule-head {
@@ -46,10 +68,25 @@
   gap: 10px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--rule);
-  background: var(--chrome);
+  background: var(--chrome-fill);
   flex: none;
 }
-.schedule-head h2 { font-size: 13px; letter-spacing: .06em; display: flex; gap: 8px; align-items: baseline; }
+.schedule-head h2 {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font: 600 13px/1.2 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+/* "station 5024" is data, not part of the title: its own case, face and
+   spacing (tokens.css already resets the case and tracking on .hint). */
+.schedule-head h2 .hint {
+  font: 400 11px/1.2 var(--sans);
+  font-stretch: normal;
+}
 .schedule-head-actions { display: flex; align-items: center; gap: 8px; }
 
 /* A quiet icon trigger, deliberately not another .btn — matches this app's
@@ -59,26 +96,85 @@
 .sched-icon-btn {
   background: none;
   border: 1px solid transparent;
-  color: var(--ink-4);
+  /* --ink-3, not --ink-4: the glyph IS the control (no edge until hover), so
+     it has to clear 3:1 on the head's gradient and AA as text. */
+  color: var(--ink-3);
   font-size: 13px;
   line-height: 1;
   padding: 4px 6px;
   border-radius: var(--radius);
   cursor: pointer;
+  transition: color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
 }
-.sched-icon-btn:hover { color: var(--track); border-color: var(--rule); }
+.sched-icon-btn:hover { color: var(--track); border-color: var(--rule-ctl); }
 
+/* A secondary .btn (EXPORT, SAVE AS, campaign SAVE, the Grafana RESET). It
+   keeps .btn's --rule-ctl edge, which is what identifies it as a button at
+   3:1; only the fill and the raised highlight come off. */
 .btn-quiet {
-  background: none;
+  background: transparent;
   color: var(--ink-3);
+  box-shadow: none;
 }
 .btn-quiet:hover:not(:disabled) { color: var(--track); border-color: var(--track); }
+
+/* ── fields ───────────────────────────────────────────────────────────────
+   One field style for every input and select in the overlay: a --sunk well
+   (darker than the card it is cut into) behind a --rule-ctl edge. That edge
+   is the only thing that says "you can type here", so it is the one rule that
+   must clear 3:1 (WCAG 1.4.11): 3.6-4.0:1 on the card, the popover and the
+   well. Focus swaps it for --track plus the focus ring; outline:none appears
+   only together with that ring. Each field's own rule further down keeps
+   only its size. Placeholders are styled once, globally, in tokens.css. */
+.sched-settings-row input,
+.sched-campaign-row input[type="number"],
+.sched-campaign-row select,
+.sched-saveas-input,
+.sched-list-rename-input,
+#schedule-add-search,
+.sched-prio-row input[type="number"],
+.sched-auto-add input,
+.sched-runopt input[type="number"] {
+  background: var(--sunk);
+  color: var(--ink);
+  border: 1px solid var(--rule-ctl);
+  border-radius: var(--radius);
+  font: inherit;
+  transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
+}
+.sched-settings-row input:focus,
+.sched-campaign-row input[type="number"]:focus,
+.sched-campaign-row select:focus,
+.sched-saveas-input:focus,
+.sched-list-rename-input:focus,
+#schedule-add-search:focus,
+.sched-prio-row input[type="number"]:focus,
+.sched-auto-add input:focus,
+.sched-runopt input[type="number"]:focus {
+  outline: none;
+  border-color: var(--track);
+  box-shadow: var(--focus-ring);
+}
+/* Numbers, times and the satellite search are typed values, read digit by
+   digit: the console's mono. */
+.sched-settings-row input[type="number"],
+.sched-campaign-row input[type="number"],
+#schedule-add-search,
+.sched-prio-row input[type="number"],
+.sched-auto-add input,
+.sched-runopt input[type="number"] {
+  font-family: var(--mono);
+}
 
 /* ── settings popover ─────────────────────────────────────────────────────
    Station id + DB token, tucked behind the gear rather than a permanent
    third section — this modal is already dense with two content sections
    plus a search bar. */
 .sched-settings-wrap { position: relative; }
+/* Popovers on this sheet (this one, the list picker, the add-satellite
+   suggestions, the transmitter picker) are --chrome, one step lighter than
+   the card, with the hairline highlight and a deep drop: they float above
+   the sheet the way the header floats above the wall. */
 .sched-settings-popover {
   position: absolute;
   top: calc(100% + 4px);
@@ -86,10 +182,18 @@
   z-index: 8;
   width: 260px;
   padding: 10px;
-  background: var(--panel);
-  border: 1px solid var(--line);
+  background: var(--chrome);
+  border: 1px solid var(--rule);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  box-shadow: var(--elev-hi), var(--shadow-pop);
+  /* With the Display block (the Grafana window, settings.css) this popover
+     runs to about 600px. .schedule-card clips its overflow at
+     min(720px, 100vh - 2 * --gap), and the popover starts about 52px below
+     the card's top edge, so on a short screen it scrolls inside itself
+     rather than losing its last rows (the status line, RESET) off the card. */
+  max-height: calc(min(720px, 100vh - 2 * var(--gap)) - 64px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .sched-settings-row {
   display: flex;
@@ -106,32 +210,51 @@
 .sched-settings-row input {
   flex: 1 1 auto;
   min-width: 0;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  color: var(--text);
-  font: inherit;
   padding: 4px 6px;
 }
 .sched-settings-result { margin: 0 0 8px; min-height: 12px; }
 .sched-settings-note { font-size: 10px; line-height: 1.4; margin: 0 0 8px; }
 .sched-settings-save-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.sched-settings-divider { border: none; border-top: 1px solid var(--rule-soft); margin: 10px 0; }
-.sched-settings-subhead {
-  font-size: 10px; letter-spacing: .12em; color: var(--muted); font-weight: 600;
-  margin: 0 0 8px;
+/* --rule, not --rule-soft: the soft hairline is invisible on navy. */
+.sched-settings-divider { border: none; border-top: 1px solid var(--rule); margin: 10px 0; }
+
+/* Subheads inside the sheet: the console's label voice (condensed, tracked,
+   uppercase) with the same steel-azure index tick the panel titles carry, so
+   the overlay reads as part of the wall. The tick is --hud: decoration, never
+   data or state. Shared by the popover's subheads ("Network Campaign", and
+   the Grafana "Display" block) and each section's own heading. */
+.sched-settings-subhead,
+.schedule-section-head h3 {
+  font: 600 var(--fs-label)/1.2 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--ink-3);
 }
+.sched-settings-subhead::before,
+.schedule-section-head h3::before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: var(--hud-tick);
+  height: 2px;
+  margin: -2px 6px 0 0;
+  background: var(--hud);
+}
+.sched-settings-subhead { margin: 0 0 8px; }
 
 /* The Network token is not like the other fields in this popover — it is the
    one that can act on other people's hardware, not just read data. It gets
-   its own tinted block so it visually stands apart from the Station ID and
-   DB token rows above, instead of reading as "one more field". */
+   its own washed block with a --bad edge, so it visually stands apart from the
+   Station ID and DB token rows above instead of reading as "one more field".
+   The wash is 6%: enough to mark the area, never enough to tint the copy
+   (--ink-2 stays 11:1 on it; the --bad label 5.0:1 over the popover). */
 .sched-settings-danger-block {
   padding: 8px;
   margin: 0 -8px 8px;
   border-radius: var(--radius);
   border-left: 2px solid var(--bad);
-  background: color-mix(in srgb, var(--bad) 5%, var(--panel));
+  background: var(--bad-wash);
 }
 .sched-settings-danger-block .sched-settings-row { margin-bottom: 6px; }
 .sched-settings-danger-block .sched-settings-row label {
@@ -156,23 +279,30 @@
   display: flex;
   gap: 4px;
   padding: 8px 14px 0;
-  border-bottom: 1px solid var(--rule-soft);
+  border-bottom: 1px solid var(--rule);
   flex: none;
 }
+/* Also the Auto run's AT FIXED TIMES / EVERY N MINUTES switch. The active tab
+   is hue + underline bar + aria-selected, never hue alone; the glow is
+   garnish on top. */
 .sched-mode-tab {
   background: none;
   border: none;
   border-bottom: 2px solid transparent;
   color: var(--ink-3);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: .04em;
+  font: 600 11px/1.2 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: .12em;
   padding: 6px 4px 8px;
   cursor: pointer;
+  transition: color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
 }
 .sched-mode-tab:hover { color: var(--ink-2); }
-.sched-mode-tab.is-active { color: var(--track); border-bottom-color: var(--track); }
+.sched-mode-tab.is-active {
+  color: var(--track);
+  border-bottom-color: var(--track);
+  text-shadow: var(--glow-track);
+}
 
 /* Network Campaign reads as a different, higher-stakes territory than Station
    Schedule from the moment the modal opens — before anyone has clicked into
@@ -189,7 +319,11 @@
   background: var(--bad);
   vertical-align: middle;
 }
-.sched-mode-tab-danger.is-active { color: var(--bad); border-bottom-color: var(--bad); }
+.sched-mode-tab-danger.is-active {
+  color: var(--bad);
+  border-bottom-color: var(--bad);
+  text-shadow: var(--glow-bad);
+}
 .sched-mode-tab-danger:hover { color: var(--bad); }
 
 /* The tab panels have to be flex items of .schedule-card, not plain blocks.
@@ -223,15 +357,17 @@
 /* The one thing every operator must read before they touch PREVIEW: this tab
    acts on strangers' hardware. Present every time the tab is open, not just
    once — an operator who last saw this ten minutes ago should not have to
-   remember it. */
+   remember it. A 6% --bad wash inside a --bad-line rim (3.8:1 on the card):
+   the area is unmistakable, the copy inside stays plain --ink-2 at 11:1, and
+   the ⚠ glyph carries the meaning for anyone who cannot see the red. */
 .sched-campaign-warnbar {
   display: flex;
   gap: 8px;
   align-items: flex-start;
   padding: 8px 10px;
   margin-bottom: 10px;
-  border: 1px solid color-mix(in srgb, var(--bad) 35%, var(--panel));
-  background: color-mix(in srgb, var(--bad) 6%, var(--panel));
+  border: 1px solid var(--bad-line);
+  background: var(--bad-wash);
   border-radius: var(--radius);
   font-size: 11px;
   line-height: 1.4;
@@ -252,11 +388,16 @@
 .sched-campaign-row label { font-size: 11px; color: var(--ink-3); }
 .sched-campaign-row input[type="number"] {
   width: 80px;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  color: var(--text);
-  font: inherit;
+  padding: 4px 6px;
+}
+/* The downlink policy picker. Same well as the number inputs; allowed to
+   shrink because its longest option ("Telemetry first, digipeater fallback -
+   most stations") is wider than a phone-width card. Its open list follows
+   the theme because every theme sets its color-scheme (tokens.css). */
+.sched-campaign-row select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   padding: 4px 6px;
 }
 .sched-campaign-row-slider input[type="range"] {
@@ -265,11 +406,13 @@
   max-width: 220px;
   accent-color: var(--track);
 }
+/* The slider's value, read as a number: mono and tabular. */
 .sched-campaign-row-slider output {
   min-width: 2.5em;
   text-align: right;
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
-  color: var(--text);
+  color: var(--ink);
 }
 #campaign-preview-result { margin-bottom: 8px; }
 
@@ -284,8 +427,8 @@
   max-height: 280px;
   overflow-y: auto;
   overflow-x: hidden;
-  border: 1px solid var(--rule-soft);
-  border-radius: 4px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
 }
 .sched-table-wrap:focus-visible {
   outline: 2px solid var(--track);
@@ -302,31 +445,90 @@
 /* ── submit outcome: accepted/rejected stat chips ─────────────────────────
    The old copy buried "12 of 47 accepted" in a sentence — same weight as
    everything else on the line. These read at a glance, the same way
-   .rx-tag/.sched-status-ok already do for other pass/fail states here. */
+   .rx-tag/.sched-status-ok already do for other pass/fail states here.
+
+   Every state pill on this sheet uses one triple: the state hue for the
+   text, its -line for the rim (at least 3:1) and its -tint underneath (the
+   hue stays at least 4.5:1 on its own tint over the card, the well and the
+   popover). Pills are 2px, near-square like the rest of the console. Each one
+   also carries its word ("12 booked", "3 rejected", "SUBMIT FAILED"), so the
+   hue is never the only signal. */
 .sched-stat {
   font-size: 10px;
   font-weight: 600;
   letter-spacing: .03em;
   padding: 1px 7px;
-  border-radius: 10px;
+  border-radius: 2px;
   border: 1px solid transparent;
   white-space: nowrap;
 }
 .sched-stat.ok {
   color: var(--ok);
-  border-color: color-mix(in srgb, var(--ok) 45%, var(--panel));
-  background: color-mix(in srgb, var(--ok) 10%, var(--panel));
+  border-color: var(--ok-line);
+  background: var(--ok-tint);
 }
 .sched-stat.bad {
   color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 45%, var(--panel));
-  background: color-mix(in srgb, var(--bad) 10%, var(--panel));
+  border-color: var(--bad-line);
+  background: var(--bad-tint);
 }
+/* A zero count is information, not a state: a neutral well. */
 .sched-stat.zero {
   color: var(--ink-3);
-  border-color: var(--rule-soft);
-  background: var(--panel-2);
+  border-color: var(--rule);
+  background: var(--sunk);
 }
+/* "Outcome unknown": neither booked nor rejected, and the one count an
+   operator must not act on by resubmitting - so not the red of a rejection,
+   which reads as "safe to retry". */
+.sched-stat.warn {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-tint);
+}
+
+/* ── count chips: elevation bands and downlinks ───────────────────────────
+   Quieter than .sched-stat on purpose: these describe the SHAPE of a plan or
+   a run (how many per band, per transmitter), not its outcome, so they must
+   not compete with the booked/rejected chips for attention. */
+.sched-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 6px;
+  font-size: 10px;
+}
+.sched-chip-row-label {
+  color: var(--ink-3);
+  letter-spacing: .04em;
+  margin-right: 2px;
+}
+.sched-count-chip {
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--rule);
+  background: var(--sunk);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+/* An empty band is information (the plan has a hole there), but it should
+   read as absence, not as a count competing with the real ones. */
+.sched-count-chip.zero { color: var(--ink-4); }
+/* The fallback downlink is the historically weaker one; --warn, the same
+   register as the preview table's fallback rows below, so the two read as
+   one fact. The chip's own text names it ("digipeater ... fallback"). */
+.sched-count-chip.fallback {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-tint);
+}
+/* Downlink cell of the campaign preview. Allowed to wrap - unlike the rest
+   of .sched-table's cells - because "digipeater 145.825 (fallback)" is the
+   widest thing in the row and the table wrap clips horizontally. */
+.sched-table td.sched-tx-cell { white-space: normal; }
+.sched-table tr.is-fallback td.sched-tx-cell { color: var(--warn); }
 
 /* ── rejection reasons: grouped, not a flat dump ──────────────────────────
    A real campaign submit can reject dozens of items, but almost always for a
@@ -347,20 +549,22 @@
 .sched-reject-groups[hidden] {
   display: none;
 }
+/* A button, so its edge is --rule-ctl (3:1), not a hairline. */
 .sched-reject-group-toggle {
   display: flex;
   align-items: center;
   gap: 7px;
   width: 100%;
   text-align: left;
-  background: var(--panel-2);
-  border: 1px solid var(--rule-soft);
-  border-radius: 3px;
+  background: var(--sunk);
+  border: 1px solid var(--rule-ctl);
+  border-radius: var(--radius);
   color: var(--ink-2);
   font: inherit;
   font-size: 11px;
   padding: 5px 8px;
   cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease);
 }
 .sched-reject-group-toggle:hover { border-color: var(--bad); }
 .sched-reject-group-count {
@@ -369,9 +573,10 @@
   font-size: 10px;
   font-weight: 600;
   color: var(--bad);
-  background: color-mix(in srgb, var(--bad) 12%, var(--panel));
-  border-radius: 10px;
-  padding: 1px 7px;
+  border: 1px solid var(--bad-line);
+  background: var(--bad-tint);
+  border-radius: 2px;
+  padding: 0 6px;
 }
 .sched-reject-group-reason {
   flex: 1 1 auto;
@@ -404,10 +609,10 @@
 .sched-campaign-outcome {
   padding: 8px 10px;
   margin-bottom: 10px;
-  border: 1px solid var(--rule-soft);
+  border: 1px solid var(--rule);
   border-left: 2px solid var(--track);
   border-radius: var(--radius);
-  background: var(--panel-2);
+  background: var(--sunk);
 }
 .sched-campaign-outcome .sched-meta { margin-bottom: 0; }
 
@@ -429,18 +634,35 @@
 
 .sched-cell-bad { color: var(--bad); }
 
+/* "Our own station is not Online, so SatNOGS will refuse everything." The
+   one notice in this tab that says nothing can be booked at all, whatever the
+   caps say - so it is the .sched-notice.error band, but in the --bad ink and
+   weight of a warning rather than the grey of a hint, or it reads as one more
+   line of copy above a plan that looks perfectly bookable. Two classes, not
+   one: .sched-notice is defined further down this file and would otherwise
+   win back the colour and size at equal specificity. */
+.sched-notice.sched-own-station-warn {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--bad);
+}
+
 /* Distinguishes an unattended timer-triggered run from one a human
    confirmed - reuses the .rx-tag sizing, .sched-prio-mode's two-tone
    auto/manual palette for the same underlying idea (system-decided vs
-   human-decided). */
+   human-decided). Neutral is a plain well; .manual takes the --track rim and
+   tint with ink text (a mark of who decided, not a state); .danger, further
+   down, is the --bad triple and wins over .manual when both are set. */
 .sched-run-trigger {
-  font-size: 9px; letter-spacing: .08em; padding: 1px 6px; border-radius: 10px;
-  border: 1px solid var(--line); color: var(--ink-3);
+  font-size: 9px; letter-spacing: .08em; padding: 1px 6px; border-radius: 2px;
+  border: 1px solid var(--rule); background: var(--sunk); color: var(--ink-3);
 }
 .sched-run-trigger.manual {
   color: var(--ink-2);
-  border-color: color-mix(in srgb, var(--track) 55%, var(--panel));
-  background: color-mix(in srgb, var(--track) 8%, var(--panel));
+  border-color: var(--track-line);
+  background: var(--track-tint);
 }
 
 /* ── named priority lists ─────────────────────────────────────────────────── */
@@ -448,7 +670,7 @@
 .sched-list-picker-wrap { position: relative; min-width: 0; }
 .sched-list-btn {
   background: none;
-  border: 1px solid var(--line);
+  border: 1px solid var(--rule-ctl);
   border-radius: var(--radius);
   color: var(--ink-2);
   font: inherit;
@@ -460,6 +682,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
 .sched-list-btn:hover { border-color: var(--track); color: var(--track); }
 .sched-list-btn::after { content: " \25be"; color: var(--ink-4); }
@@ -475,48 +698,39 @@
   padding: 3px;
   max-height: 200px;
   overflow-y: auto;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  box-shadow: var(--shadow);
+  background: var(--chrome);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--elev-hi), var(--shadow-pop);
 }
 .sched-list-opt {
   padding: 5px 8px;
-  border-radius: 3px;
+  border-radius: 2px;
   font-size: 12px;
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sched-list-opt:hover { background: var(--sunk); color: var(--track); }
+.sched-list-opt:hover { background: var(--chrome-2); color: var(--track); }
 .sched-list-opt.is-selected { color: var(--track); font-weight: 600; }
 
 .sched-list-rename-input {
-  font: inherit;
   font-size: 11px;
   padding: 3px 6px;
-  border: 1px solid var(--track);
-  border-radius: var(--radius);
-  background: var(--panel-2);
-  color: var(--text);
   width: 160px;
 }
 
 .sched-saveas-input {
-  font: inherit;
   font-size: 12px;
   padding: 4px 6px;
-  border: 1px solid var(--track);
-  border-radius: var(--radius);
-  background: var(--panel-2);
-  color: var(--text);
   width: 140px;
 }
 
+/* Section dividers are --rule: --rule-soft disappears on the navy card. */
 .schedule-section {
   padding: 12px 14px;
-  border-bottom: 1px solid var(--rule-soft);
+  border-bottom: 1px solid var(--rule);
   overflow-y: auto;
   min-height: 0;
 }
@@ -529,9 +743,8 @@
   gap: 10px;
   margin-bottom: 8px;
 }
-.schedule-section-head h3 {
-  font-size: 10px; letter-spacing: .16em; color: var(--muted); font-weight: 600;
-}
+/* .schedule-section-head h3 takes the shared subhead voice and index tick;
+   see .sched-settings-subhead near the top of this file. */
 
 .schedule-save-row { display: flex; align-items: center; gap: 8px; }
 
@@ -549,7 +762,8 @@
    second status-pill language. */
 .sched-status-ok {
   font-size: 9px; letter-spacing: .1em; padding: 1px 5px; border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--ok) 55%, var(--panel));
+  border: 1px solid var(--ok-line);
+  background: var(--ok-tint);
   color: var(--ok);
 }
 
@@ -559,31 +773,38 @@
    it just means the scheduling feed cannot answer for it any more. */
 .sched-verify-state {
   font-size: 9px; letter-spacing: .1em; padding: 1px 5px; border-radius: 2px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--rule);
+  background: var(--sunk);
   color: var(--ink-3);
   white-space: nowrap;
 }
 .sched-verify-state.ok {
-  border-color: color-mix(in srgb, var(--ok) 55%, var(--panel));
   color: var(--ok);
+  border-color: var(--ok-line);
+  background: var(--ok-tint);
 }
 .sched-verify-state.bad {
-  border-color: color-mix(in srgb, var(--bad) 55%, var(--panel));
   color: var(--bad);
+  border-color: var(--bad-line);
+  background: var(--bad-tint);
 }
 .sched-verify-state.warn {
-  border-color: color-mix(in srgb, var(--warn) 55%, var(--panel));
   color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-tint);
 }
+/* "3 warnings ▾" and "Run options ▾": a pill-sized button, so its rim is a
+   3:1 -line, and the ▾/▴ glyph says it opens. */
 .sched-notices-toggle {
   font-size: 9px; letter-spacing: .1em; padding: 1px 5px; border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--panel));
+  border: 1px solid var(--warn-line);
   color: var(--warn);
   background: none;
   font-family: inherit;
   cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease);
 }
-.sched-notices-toggle:hover { border-color: var(--warn); }
+.sched-notices-toggle:hover { border-color: var(--warn); background: var(--warn-tint); }
 .sched-notices {
   list-style: none;
   margin: 0 0 8px;
@@ -597,28 +818,48 @@
 .sched-notices[hidden] {
   display: none;
 }
+/* A notice is a well with a state edge: --warn by default, --bad for an
+   error. The copy stays --ink-2. The words cannot be relied on to say which
+   it is (much of it is the backend's own message text), and the edge differs
+   only in hue, so each notice also leads with the console's state glyph:
+   ▲ warning, as on an imminent AOS or an expiring lease; ◆ error, as on a
+   rotator fault. The glyph's alternative text gives the same word to a
+   screen reader. */
 .sched-notice {
   font-size: 11px;
   padding: 4px 8px;
-  border-radius: 3px;
-  background: var(--panel-2);
+  border-radius: var(--radius);
+  background: var(--sunk);
   border-left: 2px solid var(--warn);
   color: var(--ink-2);
 }
+.sched-notice::before {
+  content: "\25B2\00A0";
+  content: "\25B2\00A0" / "Warning: ";
+  color: var(--warn);
+}
 .sched-notice.error { border-left-color: var(--bad); }
+.sched-notice.error::before {
+  content: "\25C6\00A0";
+  content: "\25C6\00A0" / "Error: ";
+  color: var(--bad);
+}
 
 .sched-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 11px;
 }
+/* Column heads in the console's label voice. They may wrap (cells may not),
+   so the wider tracked caps never push a table sideways. */
 .sched-table th {
   text-align: left;
-  font-weight: 600;
-  color: var(--muted);
-  font-size: 10px;
-  letter-spacing: .06em;
-  padding: 3px 6px;
+  font: 600 9px/1.2 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--ink-3);
+  padding: 4px 6px;
   border-bottom: 1px solid var(--rule);
 }
 .sched-table td {
@@ -627,7 +868,12 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.sched-table tbody tr:hover td { background: var(--sunk); }
+/* The mission satellite's rows (is_mission): --track text at 600, plus a
+   --track edge on the first cell, so the row is marked by weight and a bar as
+   well as by hue. The hover well keeps both. */
 .sched-table tr.mission td { color: var(--track); font-weight: 600; }
+.sched-table tr.mission td:first-child { box-shadow: inset 2px 0 0 var(--track); }
 
 .sched-add-search-wrap {
   position: relative;
@@ -635,16 +881,7 @@
 }
 #schedule-add-search {
   width: 100%;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  color: var(--text);
-  font: inherit;
   padding: 5px 8px;
-}
-#schedule-add-search:focus {
-  outline: none;
-  border-color: var(--track);
 }
 
 .sched-add-suggest {
@@ -658,14 +895,14 @@
   padding: 3px;
   max-height: 180px;
   overflow-y: auto;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  box-shadow: var(--shadow);
+  background: var(--chrome);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--elev-hi), var(--shadow-pop);
 }
 .sched-add-suggest li {
   padding: 5px 8px;
-  border-radius: 3px;
+  border-radius: 2px;
   font-size: 12px;
   cursor: pointer;
   overflow: hidden;
@@ -673,7 +910,7 @@
   white-space: nowrap;
 }
 .sched-add-suggest li:hover {
-  background: var(--sunk);
+  background: var(--chrome-2);
   color: var(--track);
 }
 
@@ -685,23 +922,33 @@
   flex-direction: column;
   gap: 3px;
 }
+/* Each priority is a well in the card; the row under the pointer lifts to
+   --chrome-2, the console's hover step, the same as the satellite list. */
 .sched-prio-row {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 5px 8px;
-  background: var(--panel-2);
-  border-radius: 4px;
+  background: var(--sunk);
+  border-radius: var(--radius);
   cursor: grab;
-  transition: opacity .12s ease, box-shadow .12s ease, background .12s ease;
+  transition: opacity var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease),
+              background-color var(--dur-1) var(--ease);
 }
-.sched-prio-row:hover { background: var(--sunk); }
+.sched-prio-row:hover { background: var(--chrome-2); }
 .sched-prio-row:active { cursor: grabbing; }
-/* The row being dragged: faded, but never invisible — it must stay legible so
-   the operator can still see what they are carrying, not just where. */
+/* The row being dragged is marked, not faded: it must stay legible so the
+   operator can still see what they are carrying, not just where. The .4 fade
+   it used to have took the --ink-3 NORAD id and TX button to 2.4:1 and the
+   name to 3.4:1, and even .7 leaves an "unknown" name's --ink-4 at 3.5:1.
+   So it keeps full opacity, holds the plain --sunk well (no hover lift), and
+   wears a dashed --track edge (12.7:1 on --sunk): the outline of a thing
+   lifted out of its place. Dashed, so it is not mistaken for the solid
+   focus ring further down. */
 .sched-prio-row.dragging {
-  opacity: .4;
-  background: var(--panel-2);
+  background: var(--sunk);
+  outline: 1px dashed var(--track);
+  outline-offset: -1px;
 }
 /* The drop target: a track-coloured rule at the top edge. An inset box-shadow
    rather than a border, so it draws without shifting the row's height and
@@ -713,7 +960,7 @@
   color: var(--ink-4);
   flex: none;
   padding: 2px 5px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   font-size: 13px;
   line-height: 1;
 }
@@ -772,10 +1019,11 @@ button.sched-prio-tx {
 button.sched-prio-tx .rx-tag {
   margin-left: 5px;
 }
+/* Focus keeps the global 2px --track outline (tokens.css). It used to be
+   switched off here, which left a colour change as the only focus cue. */
 button.sched-prio-tx:hover,
 button.sched-prio-tx:focus-visible {
   color: var(--track);
-  outline: none;
 }
 /* A deliberately pinned transmitter reads a step more prominent than the
    passive "auto" default, the same way radio.js lightens a live row. */
@@ -800,27 +1048,27 @@ button.sched-prio-tx.is-editing { color: var(--track); }
   padding: 3px;
   max-height: 180px;
   overflow-y: auto;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  box-shadow: var(--shadow);
+  background: var(--chrome);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--elev-hi), var(--shadow-pop);
 }
 .sched-tx-opt {
   display: flex;
   align-items: baseline;
   gap: 6px;
   padding: 5px 8px;
-  border-radius: 3px;
+  border-radius: 2px;
   font-size: 11px;
   cursor: pointer;
 }
-.sched-tx-opt:hover { background: var(--sunk); color: var(--track); }
+.sched-tx-opt:hover { background: var(--chrome-2); color: var(--track); }
 .sched-tx-opt.is-selected { color: var(--track); font-weight: 600; }
 .sched-tx-opt .rx-freq { font-size: 11px; }
 .sched-tx-auto {
   color: var(--ink-2);
-  border-bottom: 1px solid var(--rule-soft);
-  border-radius: 3px 3px 0 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 2px 2px 0 0;
   margin-bottom: 2px;
 }
 .sched-tx-loading,
@@ -834,51 +1082,52 @@ button.sched-prio-tx.is-editing { color: var(--track); }
 
 /* Absorbs the row's free space (moved here from the weight input below) so
    the pill sits immediately to its left, both pushed flush against the
-   delete button on the right. */
+   delete button on the right. A pill that is also a button (it toggles AUTO /
+   MANUAL), so its rim is --rule-ctl, the 3:1 control edge, not a hairline. */
 .sched-prio-mode {
   flex: none;
   margin-left: auto;
   font-size: 9px;
   letter-spacing: .08em;
   padding: 2px 7px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
+  border-radius: 2px;
+  border: 1px solid var(--rule-ctl);
   color: var(--ink-3);
-  background: var(--panel);
+  background: var(--sunk);
   cursor: pointer;
   line-height: 1.5;
+  transition: border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
 .sched-prio-mode:hover { border-color: var(--track); color: var(--track); }
 /* A manual pin reads a step more prominent, the same way a pinned
-   transmitter (.sched-prio-tx.is-pinned) does. */
+   transmitter (.sched-prio-tx.is-pinned) does: the --track rim and tint,
+   with ink text, and the word MANUAL. */
 .sched-prio-mode.is-manual {
   color: var(--ink-2);
-  border-color: color-mix(in srgb, var(--track) 55%, var(--panel));
-  background: color-mix(in srgb, var(--track) 8%, var(--panel));
+  border-color: var(--track-line);
+  background: var(--track-tint);
 }
 
 .sched-prio-row input[type="number"] {
   width: 70px;
   flex: none;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  color: var(--text);
-  font: inherit;
   padding: 3px 6px;
 }
 
+/* A raised round key on the well: --chrome-2 like every button, with the
+   3:1 --rule-ctl edge. Hover goes --bad: it deletes. */
 .sched-prio-del {
   flex: none;
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  border: 1px solid var(--line);
-  background: var(--panel);
+  border: 1px solid var(--rule-ctl);
+  background: var(--chrome-2);
   color: var(--ink-3);
   font: inherit;
   line-height: 1;
   cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
 .sched-prio-del:hover {
   border-color: var(--bad);
@@ -906,6 +1155,16 @@ button.sched-prio-tx.is-editing { color: var(--track); }
      line here. */
   .schedule-section-head { flex-wrap: wrap; }
   .sched-list-btn { max-width: 100%; }
+  /* The campaign preview is six columns of nowrap cells with station names
+     of any length; clipped here, the rightmost column - which downlink each
+     booking uses - is the one that disappears. Scoped to the preview so the
+     other tables keep their no-sideways-scroll treatment. */
+  #campaign-preview-result .sched-table-wrap { overflow-x: auto; }
+  /* A long downlink chip must wrap inside the card rather than push it wide. */
+  .sched-count-chip { white-space: normal; }
+  /* Two danger buttons side by side do not fit next to the hint; each gets
+     the full row so neither label is squeezed into two lines. */
+  .sched-campaign-oneclick .sched-oneclick-btn { flex: 1 1 100%; }
 }
 
 /* ── station auto run ─────────────────────────────────────────────────────
@@ -927,22 +1186,38 @@ button.sched-prio-tx.is-editing { color: var(--track); }
    priority list, which is `flex: 1 1 auto` and already scrolls properly. */
 .sched-autorun-section { flex: 0 0 auto; overflow: visible; }
 
-/* RUN NOW books. It is not a neutral button and must not look like one. */
+/* RUN NOW books. It is not a neutral button and must not look like one.
+   Outlined on the CARD (transparent, so --bad sits on --panel at 5.45:1), not
+   on .btn's --chrome-2 face, where --bad is only 4.55:1, too close to the
+   line. Hover keeps the --bad rim rather than .btn's --track one: a booking
+   control never borrows the orbit hue. */
 .sched-btn-danger {
-  border-color: color-mix(in srgb, var(--bad) 55%, var(--panel));
+  background: transparent;
+  border-color: var(--bad-line);
   color: var(--bad);
 }
 .sched-btn-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--bad) 10%, var(--panel));
+  background: var(--bad-tint);
+  border-color: var(--bad);
+  box-shadow: var(--glow-bad);
 }
-/* Armed: the second click books. Filled rather than outlined, because at this
-   point the next click is the irreversible one. */
+/* Armed: the second click books, and the label says so ("BOOK FOR REAL?").
+   Filled rather than outlined, because at this point the next click is the
+   irreversible one. A solid --bad-fill with --on-fill text (5.0:1): white on
+   the brighter --bad would be 3.4:1. The armed hover keeps the fill. */
 .sched-btn-danger.is-armed {
-  background: var(--bad); color: var(--panel); border-color: var(--bad);
+  background: var(--bad-fill);
+  border-color: var(--bad-fill);
+  color: var(--on-fill);
+}
+.sched-btn-danger.is-armed:hover:not(:disabled) {
+  background: var(--bad-fill);
+  border-color: var(--ink);
+  box-shadow: var(--elev-hi), var(--glow-bad);
 }
 
-/* Why the buttons are disabled. Carries real information — that a DRY RUN
-   also needs both tokens — so it is not muted into invisibility. */
+/* Why RUN NOW is disabled, or what arming it will do. Carries real
+   information — which token is missing — so it is not muted into invisibility. */
 .sched-run-hint { margin: 4px 0 0; max-width: 62ch; }
 .sched-run-hint[hidden] { display: none; }
 
@@ -951,12 +1226,12 @@ button.sched-prio-tx.is-editing { color: var(--track); }
 
 .sched-badge-row { margin: 0 0 6px; display: flex; align-items: center; gap: 6px; }
 
-/* The booking states. Neutral is a dry run; anything that touched the real
-   calendar is marked. */
+/* The booking states. Every run touches the real calendar, so every one of
+   them is marked. */
 .sched-run-trigger.danger {
   color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 55%, var(--panel));
-  background: color-mix(in srgb, var(--bad) 8%, var(--panel));
+  border-color: var(--bad-line);
+  background: var(--bad-tint);
 }
 
 .sched-auto-enable {
@@ -968,12 +1243,17 @@ button.sched-prio-tx.is-editing { color: var(--track); }
 .sched-auto-add { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
 .sched-auto-add[hidden] { display: none; }
 .sched-auto-add input[type="time"],
-.sched-auto-add input[type="number"] { width: 8em; }
+.sched-auto-add input[type="number"] { width: 8em; padding: 3px 6px; }
 
-.sched-auto-row {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0;
+/* The chained worldwide campaign. Wraps, because its label is a full sentence
+   and the hint after it must drop to the next line on a phone rather than
+   squeeze the label into a column. */
+.sched-auto-chain {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  margin: 6px 0;
 }
-.sched-auto-label { font-size: 11px; color: var(--ink-3); }
+.sched-auto-chain[hidden] { display: none; }
+.sched-auto-chain .sched-auto-toggle { min-width: 0; }
 
 /* Times as removable chips rather than a comma-separated text field: the set
    is small, and a chip makes "18:00 is in the list" unambiguous. */
@@ -984,7 +1264,7 @@ button.sched-prio-tx.is-editing { color: var(--track); }
 .sched-time-chip {
   display: inline-flex; align-items: center; gap: 4px;
   font-family: var(--mono); font-size: 11px;
-  padding: 2px 4px 2px 7px; border-radius: 10px;
+  padding: 2px 4px 2px 7px; border-radius: 2px;
   border: 1px solid var(--rule); background: var(--sunk); color: var(--ink-2);
 }
 .sched-chip-x {
@@ -997,7 +1277,7 @@ button.sched-prio-tx.is-editing { color: var(--track); }
 .sched-runopts[hidden] { display: none; }
 .sched-runopt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .sched-runopt label { font-size: 11px; color: var(--ink-3); min-width: 11em; }
-.sched-runopt input[type="number"] { width: 6em; }
+.sched-runopt input[type="number"] { width: 6em; padding: 3px 6px; }
 
 .sched-status-danger { color: var(--bad); }
 
@@ -1005,7 +1285,7 @@ button.sched-prio-tx.is-editing { color: var(--track); }
    thousands of lines and the interesting part is usually the last screen. */
 .sched-log {
   margin: 6px 0 0; padding: 8px; max-height: 260px; overflow: auto;
-  background: var(--sunk); border: 1px solid var(--rule-soft); border-radius: 3px;
+  background: var(--sunk); border: 1px solid var(--rule-soft); border-radius: var(--radius);
   font-family: var(--mono); font-size: 10px; line-height: 1.45;
   color: var(--ink-2); white-space: pre-wrap; word-break: break-word;
 }
@@ -1023,9 +1303,56 @@ button.sched-prio-tx.is-editing { color: var(--track); }
 .sched-move-btn:disabled { opacity: .3; cursor: default; }
 .sched-prio-row:focus-visible { outline: 2px solid var(--track); outline-offset: -2px; }
 
-/* The armed "DISCARD CHANGES?" / "BOOK FOR REAL?" label.
+/* The armed "DISCARD CHANGES?" label, on CLOSE and on the list picker button
+   (RUN NOW's "BOOK FOR REAL?" is its own textContent, on the filled
+   .is-armed face). --bad on CLOSE's --chrome-2 face is 4.55:1 and on the
+   transparent list button 5.45:1; the question mark and the words carry it.
    Added as a sibling and the button's real children hidden, never by setting
    textContent - #schedule-list-current holds a <span id="schedule-list-name">
    that textContent would delete outright, breaking the list picker for the
    rest of the session. */
 .sched-armed-label { color: var(--bad); font-weight: 600; }
+
+/* --- one-click worldwide booking, and the unattended switch ----------------
+
+   Both of these spend other people's antenna time, so they are styled to the
+   same --bad register as .sched-campaign-warnbar rather than as ordinary
+   controls. The one-click button is deliberately the loudest thing in this
+   panel: it is the only control here that goes from nothing to submitted
+   without a second look at the plan. */
+.sched-campaign-oneclick {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+.sched-oneclick-btn {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+/* Disabled is not decoration here - it is the signal that a plan/submit cycle
+   is in flight and that pressing again would do nothing. */
+.sched-oneclick-btn:disabled { opacity: 0.6; cursor: progress; }
+.sched-campaign-oneclick .hint { flex: 1 1 200px; min-width: 0; }
+
+.sched-campaign-auto {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+.sched-auto-toggle {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+/* The label reads as a sentence, so it must not inherit the uppercase, muted
+   treatment .sched-campaign-row gives its other labels. */
+.sched-campaign-auto label { font-size: 11px; color: var(--ink-2); text-transform: none; }
+.sched-auto-toggle input[type="checkbox"] { accent-color: var(--bad); }
+#campaign-reach-hint { font-variant-numeric: tabular-nums; }

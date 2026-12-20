@@ -1,0 +1,312 @@
+/* Display settings: the header's ⚙ Display settings popover, the colour
+   theme picker in it, and the per-screen Grafana time window.
+
+   The theme picker (js/panels/theme.js) is a fieldset of native radios,
+   labelled "Theme", above the Grafana window: Space, Daylight, Night, High
+   contrast and Auto (follow system), each with a small swatch painted in its
+   own theme's tokens (tokens.css gives every theme block a
+   .theme-swatch[data-theme] selector), and under the night theme seen
+   through night's red filter. Choosing applies at once.
+
+   The window is how far back the embedded Grafana panels look. It is a
+   choice about THIS screen, not station config, so it is kept in this
+   browser (js/core/prefs.js) and shown by three controls bound to one
+   value (js/panels/grafana.js):
+     - .graf-range: a compact select in the Grafana heading;
+     - .display-pop: the header's ⚙ popover, next to the ☰ schedule button;
+     - the Display block at the foot of the Station Schedule's ⚙ popover.
+   The last two are one block, .graf-range-block, built by grafana.js.
+
+   Colours are tokens only (css/tokens.css): no literals and no color-mix().
+   Contrast in the SPACE theme, the default (not the night theme, whose
+   figures differ; tests/a11y-contrast.test.mjs holds every theme to the
+   same bars), computed against the final tokens:
+     --track on --sunk 12.7:1; --track on --track-tint over --sunk 10.2:1;
+     --ink-3 on --sunk 8.8:1; --ink-4 hint on --chrome 5.4:1 (4.9 at the very
+     top of the sheen); --rule-ctl edges against --chrome 3.6:1, and 3.3
+     under the sheen; the select's --track-line edge (composited over its own
+     --sunk fill) against the card 3.3:1 under the card's sheen, where the
+     Grafana heading sits, and 3.6:1 on plain --panel.
+   Motion: transitions use --dur-1, which tokens.css zeroes under
+   prefers-reduced-motion. Nothing here animates. */
+
+/* ── the Grafana heading shortcut ─────────────────────────────────────────
+   A native select, because its option list opens outside .fpanel's
+   overflow:hidden, where a custom listbox would be clipped. It takes the
+   heading's margin-left:auto; layout.css then gives .graf-open an 8px gap
+   after it. Data, not a label: it keeps its own case and tracking. */
+.graf-range {
+  margin-left: auto;
+  min-height: 24px;                          /* WCAG 2.2 SC 2.5.8 target size */
+  max-width: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  font: 600 10px/1 var(--mono);
+  letter-spacing: .08em;
+  text-transform: none;
+  color: var(--track);
+  padding: 4px 20px 4px 7px;
+  border-radius: 2px;
+  cursor: pointer;
+  border: 1px solid var(--track-line);
+  background-color: var(--sunk);
+  /* A ▾ chevron in two triangles: pure CSS, no image. */
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--track) 50%),
+    linear-gradient(135deg, var(--track) 50%, transparent 50%);
+  background-position: calc(100% - 11px) 50%, calc(100% - 7px) 50%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
+}
+/* panels.css zeroes the tracking of any control inside a panel heading
+   (`:is(.panel, .tlm, .fpanel) > h2 :is(... select ...)`, specificity 0,2,1).
+   This matches that weight and loads after it, so the chip keeps its .08em. */
+.fpanel > h2 > .graf-range { letter-spacing: .08em; }
+.graf-range:hover { border-color: var(--track); box-shadow: var(--glow-track); }
+.graf-range:focus-visible { outline: 2px solid var(--track); outline-offset: 2px; }
+/* The open list is drawn by the platform; the theme's color-scheme
+   (tokens.css) already matches it to the page, and these set it explicitly
+   where a platform honours option styling. */
+.graf-range option { background: var(--chrome); color: var(--ink); }
+.graf-range[hidden] { display: none; }
+/* High contrast: gradients may be dropped, so give the native arrow back. */
+@media (forced-colors: active) {
+  .graf-range { appearance: auto; -webkit-appearance: auto; padding-right: 4px; }
+}
+
+/* ── header: the ⚙ button and its popover ─────────────────────────────────
+   The button wears .hdr-menu-btn (layout.css) like ☰ beside it. It is hidden
+   until a script has something to offer: theme.js always does, at boot, and
+   grafana.js adds the window where Grafana is configured. The [hidden] rule
+   is spelled out because .hdr-menu-btn may set a display value of its own. */
+.hdr-display-btn { margin-right: 6px; }
+.hdr-display-btn[hidden] { display: none; }
+.hdr-display-btn[aria-expanded="true"] {
+  border-color: var(--track);
+  color: var(--track);
+}
+
+/* position:fixed, because .hdr clips its overflow and a fixed box is the one
+   kind that escapes the clip. display.js sets top, right and max-height from
+   the button's box each time the popover opens, and again on resize and
+   scroll; the values here are only the first-paint fallback for the wall
+   layout. Sits under the Station Schedule overlay (z-index 20 in
+   schedule.css): opening that overlay is an outside click, which closes this. */
+.display-pop {
+  position: fixed;
+  z-index: 19;
+  top: calc(var(--gap) + var(--hdr-h) + 6px);
+  right: calc(var(--gap) + 8px);
+  width: min(288px, calc(100vw - 24px));
+  max-height: calc(100vh - var(--hdr-h) - 3 * var(--gap));
+  overflow-y: auto;
+  padding: 10px 12px 12px;
+  background: var(--panel-sheen), var(--chrome);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--elev-hi), var(--shadow-pop);
+  /* Reset what the header hands down: this is a form, not a title bar. */
+  font: 400 12px/1.45 var(--sans);
+  color: var(--ink-2);
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+}
+.display-pop[hidden] { display: none; }
+.display-pop-title {
+  margin: 0 0 10px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--rule);
+  font: 600 var(--fs-label)/1.2 var(--display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.display-pop-tip {
+  display: block;
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.display-pop-tip code {
+  font: 400 10px/1.45 var(--mono);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* ── the theme picker (header popover) ───────────────────────────────────
+   Native radios in a fieldset: one tab stop for the group, the arrow keys
+   move and select, and the browser draws the checked dot, focus ring and
+   forced-colours state itself. The whole row is the label, so the swatch and
+   the name are part of the click target. Checked = the native dot + the
+   track hue + weight: never hue alone. */
+.theme-block {
+  margin: 0 0 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.theme-pick { margin: 0; padding: 0; border: 0; min-width: 0; }
+.theme-pick-label {
+  margin: 0 0 6px;
+  padding: 0;
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--ink-3);
+}
+.theme-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;                          /* WCAG 2.2 SC 2.5.8 target size */
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+.theme-opt:hover { background: var(--chrome-2); color: var(--ink); }
+.theme-opt > input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--track);
+  cursor: pointer;
+}
+.theme-opt:has(> input:checked) { color: var(--track); font-weight: 600; }
+.theme-opt-name { min-width: 0; }
+
+/* A swatch is the theme in miniature: its card, its ink ("Aa") and its three
+   data hues along the bottom edge. Every colour comes from the swatch's own
+   data-theme block, so each one shows its theme whatever is on screen
+   (under night, through night's filter: see .theme-swatch-frame). Auto
+   shows the pair it moves between, daylight then space. */
+.theme-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  padding-bottom: 3px;
+  border: 1px solid var(--rule-ctl);
+  border-radius: 2px;
+  background:
+    linear-gradient(90deg, var(--track) 0 33.4%, var(--contact) 33.4% 66.7%, var(--observer) 66.7%) left bottom / 100% 4px no-repeat,
+    var(--panel);
+  color: var(--ink);
+  font: 600 9px/1 var(--sans);
+  letter-spacing: 0;
+}
+/* Night: every swatch but night's own is a picture of white, cyan and
+   magenta light, so it sits in a frame (js/panels/theme.js) that takes
+   night's --raster-filter, the dim red monochrome the camera and the
+   waterfall get. The frame is in the page's theme, which is why the filter
+   is on it and not on the swatch, where var(--raster-filter) is the swatch
+   theme's `none`. Light and dark keep their order, so each preview still shows its
+   theme's shape; the label names it. */
+.theme-swatch-frame { display: inline-flex; flex: none; }
+:root[data-theme="night"] .theme-swatch-frame { filter: var(--raster-filter); }
+.theme-swatch-pair { display: inline-flex; flex: none; }
+.theme-swatch-pair > .theme-swatch { width: 17px; }
+.theme-swatch-pair > .theme-swatch:first-child { border-right: 0; border-radius: 2px 0 0 2px; }
+.theme-swatch-pair > .theme-swatch:last-child { border-radius: 0 2px 2px 0; }
+.theme-note {
+  display: block;
+  margin: 6px 0 0;
+  font-size: 10px;
+  line-height: 1.4;
+}
+/* Forced colours: the radios and labels follow the system palette like any
+   form. The swatches are previews of colour, so they keep their own, with a
+   CanvasText ring to hold their edge. */
+@media (forced-colors: active) {
+  .theme-swatch { forced-color-adjust: none; box-shadow: 0 0 0 1px CanvasText; }
+}
+
+/* ── the settings block (both popovers) ──────────────────────────────────
+   In the Station Schedule's ⚙ popover it sits after SAVE on purpose: SAVE
+   posts station config to the backend, and this block applies on its own,
+   the moment a window is chosen. */
+.graf-range-settings[hidden] { display: none; }
+.graf-range-label {
+  margin: 0 0 6px;
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--ink-3);
+}
+
+/* Nine presets as a 3 x 3 keypad: minutes and hours, hours, days. One tab
+   stop; the arrow keys walk the nine in reading order (WAI-ARIA radio
+   group). */
+.graf-range-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  padding: 1px;
+  background: var(--sunk);
+  border: 1px solid var(--rule-ctl);
+  border-radius: var(--radius);
+}
+.graf-range-seg > button {
+  min-width: 0;
+  min-height: 24px;                          /* WCAG 2.2 SC 2.5.8 target size */
+  padding: 0 6px;
+  font: 600 10px/1 var(--mono);
+  letter-spacing: .06em;
+  color: var(--ink-3);
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+.graf-range-seg > button:hover { color: var(--ink); background: var(--chrome-2); }
+/* Checked = hue + weight + an underline bar + aria-checked: never hue alone. */
+.graf-range-seg > button[aria-checked="true"],
+.graf-range-seg > button[aria-checked="true"]:hover {
+  color: var(--track);
+  font-weight: 700;
+  background: var(--track-tint);
+  box-shadow: inset 0 -2px 0 var(--track);
+}
+.graf-range-seg > button:focus-visible { outline: 2px solid var(--track); outline-offset: -2px; }
+/* Forced colours drop box-shadow, which would take the underline with it. */
+@media (forced-colors: active) {
+  .graf-range-seg > button[aria-checked="true"] { outline: 2px solid CanvasText; outline-offset: -2px; }
+}
+
+.graf-range-custom-row { display: flex; gap: 6px; margin-top: 8px; }
+.graf-range-custom {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  font: 400 11px/1.2 var(--mono);
+  color: var(--ink);
+  background: var(--sunk);
+  border: 1px solid var(--rule-ctl);
+  border-radius: var(--radius);
+}
+/* outline:none only together with the ring that replaces it. */
+.graf-range-custom:focus { outline: none; border-color: var(--track); box-shadow: var(--focus-ring); }
+/* Not the only cue: aria-invalid, and the status line below changes to say
+   what is wrong. */
+.graf-range-custom[aria-invalid="true"] { border-color: var(--bad); }
+.graf-range-custom[aria-invalid="true"]:focus { border-color: var(--bad); }
+.graf-range-set { flex: none; }
+
+/* The status line is prose: sentence case, no tracking. */
+.graf-range-note {
+  display: block;
+  margin: 6px 0 4px;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.graf-range-reset { padding: 3px 8px; }
