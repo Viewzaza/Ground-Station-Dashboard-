@@ -892,6 +892,15 @@ function refreshRunGate() {
   );
 }
 
+/* The globe (sattrack-embed.js) draws the saved priority list, so it hears
+   each time that list changes: the list the server now holds, never unsaved
+   edits in the editor. */
+function announceSavedPriorities() {
+  document.dispatchEvent(new CustomEvent('gs:priorities-saved', {
+    detail: { entries: priorities.map((p) => ({ norad_cat_id: p.norad_cat_id })) },
+  }));
+}
+
 async function loadPriorities() {
   openTxNorad = null;
   // This is where edits are actually thrown away - see the note on close().
@@ -899,6 +908,7 @@ async function loadPriorities() {
   try {
     const resp = await api.getPriorities();
     priorities = resp.entries || [];
+    announceSavedPriorities();
   } catch (err) {
     console.error('[schedule] priorities', err);
     priorities = [];
@@ -1411,6 +1421,7 @@ async function save() {
     priorities = resp.entries || priorities;
     prioritiesDirty = false;
     renderPriorities();
+    announceSavedPriorities();
     status.textContent = 'saved';
   } catch (err) {
     status.textContent = `failed: ${err}`;
@@ -1966,6 +1977,7 @@ async function selectList(slug) {
     for (const p of priorities) p.mode = p.mode === 'manual' ? 'manual' : 'auto';
     renderListName();
     renderPriorities();
+    announceSavedPriorities();
   } catch (err) {
     console.error('[schedule] load list', err);
   }
@@ -2035,6 +2047,7 @@ async function confirmSaveAs() {
     priorities = saved.entries || priorities;
     renderListName();
     renderPriorities();
+    announceSavedPriorities();
     status.textContent = 'saved as new list';
   } catch (err) {
     status.textContent = `failed: ${err}`;

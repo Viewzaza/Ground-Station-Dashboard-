@@ -107,6 +107,36 @@
    the map itself is as large as the frame allows at any size, poles kept. */
 #map-embed { --embed-extra: 45px; --embed-drop: 12.5px; }
 
+/* Full screen (the Orbit heading's button, sattrack-embed.js): the frame
+   alone, uncropped. At screen size the Earth is large without the zoom, and
+   the crop would hide the embed's foot; the bezel and shadow come off as the
+   camera tile's do. */
+.embed-frame:fullscreen {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.embed-frame:fullscreen > iframe {
+  --embed-zoom: 1; --embed-max: 99; --embed-extra: 0px; --embed-drop: 0px;
+}
+/* A quiet word in the heading, like Grafana's "open full ↗": a secondary
+   control, never the loudest thing in the panel. */
+.embed-full {
+  margin-left: 8px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--ink-4);
+  font: 400 10px/1 var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.embed-full:hover { color: var(--track); text-decoration: underline; }
+.embed-full:focus-visible { outline: 2px solid var(--track); outline-offset: 2px; }
+.embed-full[hidden] { display: none; }
+
 /* ---------- satellite selector ---------- */
 .satselect { display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1 1 auto; }
 /* Every field on the page is a sunk well with the 3:1 control edge
