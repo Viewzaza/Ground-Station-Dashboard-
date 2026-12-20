@@ -1514,6 +1514,14 @@ button.sched-prio-tx.is-editing { color: var(--track); }
   border: 1px solid var(--warn-line); background: var(--warn-tint); color: var(--warn);
   cursor: help;
 }
+/* RX / NO RX: can the station receive this satellite (core/receivable.js).
+   The .sched-prio-flag shape, in --ok when it can. */
+.sched-rx {
+  font-size: 9px; letter-spacing: .08em; padding: 1px 5px; border-radius: 2px;
+  border: 1px solid var(--ok-line); background: var(--ok-tint); color: var(--ok);
+  cursor: help; font-weight: 600;
+}
+.sched-rx.no { border-color: var(--warn-line); background: var(--warn-tint); color: var(--warn); }
 .sched-list-bar h3 { margin-right: 6px; }
 
 /* Auto run: times read in the station's zone, with UTC beside each. */

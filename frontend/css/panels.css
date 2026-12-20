@@ -170,6 +170,14 @@
 .sat-list li.pinned .sat-name::before { content: "★ "; color: var(--warn); }
 .sat-list .sat-norad { margin-left: auto; color: var(--ink-3); font-size: 11px; font-family: var(--mono); }
 .sat-list .sat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* RX: the station can receive this satellite (core/receivable.js). It takes
+   the auto margin so it sits beside the NORAD number, not the name. */
+.sat-list .sat-rx {
+  flex-shrink: 0; margin-left: auto; padding: 0 4px;
+  border: 1px solid var(--ok-line); border-radius: 2px;
+  color: var(--ok); font: 600 9px/14px var(--mono); letter-spacing: .06em; cursor: help;
+}
+.sat-list .sat-rx + .sat-norad { margin-left: 6px; }
 /* Forced colours drop the inset marker and replace the tint, so nothing would
    say which row is selected. Use the platform's own selection colours, which
    is what a High Contrast user expects a selected row to look like. The

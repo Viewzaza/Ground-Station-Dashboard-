@@ -7,15 +7,34 @@ router = APIRouter()
 
 @router.get("/satellites")
 async def satellites(request: Request, q: str = Query("", max_length=64)) -> dict:
-    """The selector's catalogue. Pinned satellites sort first."""
+    """The selector's catalogue: Celestrak's amateur group plus every satellite
+    SatNOGS DB has in orbit with elements. Pinned satellites sort first."""
     items = request.app.state.tles.catalog()
-    if q:
-        needle = q.lower()
-        items = [
-            it for it in items
-            if needle in it["name"].lower() or needle in str(it["norad"])
-        ]
+    if not q:
+        # The whole catalogue: the selector filters it in the browser, so a cap
+        # here would hide every satellite past it (with SatNOGS that is about
+        # 1,500 entries, some 75 kB, where a cap of 500 stopped at "H").
+        return {"count": len(items), "items": items}
+    needle = q.lower()
+    items = [
+        it for it in items
+        if needle in it["name"].lower() or needle in str(it["norad"])
+    ]
     return {"count": len(items), "items": items[:500]}
+
+
+@router.get("/satellites/receivable")
+async def satellites_receivable(request: Request) -> dict:
+    """Which satellites the station's antennas can receive, keyed by NORAD id,
+    with the downlinks that qualify. Separate from /satellites so the selector
+    never waits on SatNOGS: the marks arrive when this does."""
+    service = getattr(request.app.state, "schedule_service", None)
+    if service is None:
+        raise HTTPException(503, "the schedule service is not running")
+    try:
+        return await service.receivable()
+    except Exception as exc:
+        raise HTTPException(503, f"SatNOGS data unavailable: {exc}") from exc
 
 
 @router.get("/tle")

@@ -15,7 +15,7 @@ import { mountSattrackEmbeds, setEmbedSatellite } from './panels/sattrack-embed.
 import { PolarPlot, paintRotatorReadout } from './panels/rotator.js';
 import { mountCameras } from './panels/cameras.js';
 import { mountHeader } from './panels/header.js';
-import { mountSatSelect } from './panels/satselect.js';
+import { mountSatSelect } from './panels/satselect.js?v=20261221-satnogs';
 import { mountPasses } from './panels/passes.js';
 import { mountGrafana } from './panels/grafana.js';
 import { mountSatnogs } from './panels/satnogs.js';
@@ -24,7 +24,7 @@ import { mountRadio } from './panels/radio.js';
 import { mountTelemetry } from './panels/telemetry.js';
 // ?v= on this import too: Caddy sends no Cache-Control, so a browser can keep
 // serving an old schedule.js after main.js itself was re-fetched.
-import { mountSchedule } from './panels/schedule.js?v=20261220-globe-prio';
+import { mountSchedule } from './panels/schedule.js?v=20261221-satnogs';
 import { mountTheme } from './panels/theme.js';
 
 let orbit = null;

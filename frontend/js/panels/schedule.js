@@ -5,6 +5,7 @@
    opened from a chip in the header. */
 
 import { api } from '../core/api.js';
+import { loadReceivable, rxTitle } from '../core/receivable.js?v=20261221-satnogs';
 import { shortTime, shortDateTime, pad2 } from '../core/format.js';
 
 const POLL_MS = 3000;
@@ -41,6 +42,7 @@ const CAMPAIGN_LOOP_POLL_TIMEOUT_MS = 90 * 60_000;
 let priorities = [];   // [{norad_cat_id, weight, transmitter_uuid, mode}], current display order
 let dragFrom = -1;
 let pendingAdd = null;  // {norad, name} once a search suggestion is picked
+let rx = null;          // loadReceivable()'s answer: what the station can receive
 let searchDebounce;
 let openTxNorad = null;          // NORAD of the row whose transmitter picker is open
 const txCache = new Map();       // norad -> transmitters[] already fetched this session
@@ -148,7 +150,7 @@ async function open() {
   panel().hidden = false;
   const config = loadConfig();
   await Promise.all([
-    loadLastRun(), loadPriorities(), config, loadPriorityLists(),
+    loadLastRun(), loadPriorities(), config, loadPriorityLists(), loadRx(),
     // After the config, not alongside it: the last run's no-permission note
     // ("most likely station 5024 is not Online") is rendered once, naming the
     // station from config - in a race it said "ours" instead. loadConfig()
@@ -920,6 +922,27 @@ async function loadPriorities() {
   renderPriorities();
 }
 
+/* RX / NO RX on each priority row. Fetched beside the list, not before it:
+   the list renders at once and gains its marks when SatNOGS answers. */
+async function loadRx() {
+  try {
+    rx = await loadReceivable();
+  } catch (err) {
+    console.warn('[schedule] receivable', err);
+    return;
+  }
+  renderPriorities();
+}
+
+function rxTag(norad) {
+  const tag = document.createElement('span');
+  const can = rx.byNorad.has(norad);
+  tag.className = can ? 'sched-rx' : 'sched-rx no';
+  tag.textContent = can ? 'RX' : 'NO RX';
+  tag.title = rxTitle(rx, norad);
+  return tag;
+}
+
 /* Keep focus and scroll across a re-render.
 
    Every edit - delete, mode toggle, transmitter pick, drop, arrow reorder -
@@ -1040,6 +1063,10 @@ function renderPriorityRows(ul) {
       flag.title = runWarning;
       name.appendChild(document.createTextNode(' '));
       name.appendChild(flag);
+    }
+    if (rx) {
+      name.appendChild(document.createTextNode(' '));
+      name.appendChild(rxTag(p.norad_cat_id));
     }
 
     const norad = document.createElement('span');
@@ -1297,7 +1324,11 @@ function onSearchInput() {
   searchDebounce = setTimeout(async () => {
     try {
       const resp = await api.satellites(q);
-      renderSuggestions((resp.items || []).slice(0, 8));
+      let found = resp.items || [];
+      // Satellites the station can receive first; sort() is stable, so the
+      // catalogue's own order holds within each group.
+      if (rx) found = [...found].sort((a, b) => rx.byNorad.has(b.norad) - rx.byNorad.has(a.norad));
+      renderSuggestions(found.slice(0, 8));
     } catch (err) {
       console.error('[schedule] satellite search', err);
     }
@@ -1313,7 +1344,10 @@ function renderSuggestions(items) {
   }
   for (const it of items) {
     const li = document.createElement('li');
-    li.textContent = `${it.name} — NORAD ${it.norad}`;
+    li.textContent = `${it.name} · NORAD ${it.norad}`;
+    if (rx) {
+      li.append(' ', rxTag(it.norad));
+    }
     // mousedown, not click: it has to fire before the search input's own
     // blur handler hides this list, or the click would land on nothing.
     li.addEventListener('mousedown', (ev) => {

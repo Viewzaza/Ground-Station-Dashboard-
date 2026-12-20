@@ -245,6 +245,12 @@ class Settings(BaseSettings):
         return self.data_dir / "tle_cache.json"
 
     @property
+    def satnogs_cache_dir(self) -> Path:
+        """The planner's SatNOGS DB/Network cache. The TLE store reads the same
+        files, so the two never download the same catalogue twice."""
+        return self.data_dir / "autoscheduler_cache"
+
+    @property
     def rotator_poll_interval_s(self) -> float:
         return 1.0 / max(0.1, self.rotator_poll_hz)
 
