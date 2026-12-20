@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -37,6 +38,11 @@ from ..vendor.autoscheduler.priorities import (
 )
 
 log = logging.getLogger(__name__)
+
+# How long receivable() keeps its answer. The station record behind it is
+# cached for an hour and the transmitter list for a day, so ten minutes only
+# saves re-reading those files on every page load.
+RECEIVABLE_TTL_S = 600.0
 
 _DEFAULT_PRIORITIES = Path(__file__).resolve().parent.parent / "vendor/autoscheduler/priorities.default.txt"
 
@@ -131,7 +137,10 @@ class ScheduleService:
         self.s = settings
         self.on_state = on_state or (lambda component, state, detail="": None)
 
-        self.cache_dir = settings.data_dir / "autoscheduler_cache"
+        self.cache_dir = settings.satnogs_cache_dir
+        self._receivable: dict = {}
+        self._receivable_at = 0.0
+        self._receivable_lock = asyncio.Lock()
         self.result_path = settings.data_dir / "schedule_last_run.json"
         self.config_file = settings.data_dir / "schedule_config.json"
         self.priority_lists_dir = settings.data_dir / "priority_lists"
@@ -1505,6 +1514,52 @@ class ScheduleService:
                 }
                 for tx in transmitters
             ],
+        }
+
+    async def receivable(self) -> dict:
+        """Satellites this station can receive, for the dashboard's RX marks.
+
+        The rule is the planner's own (DbClient.transmitters_for_station): an
+        active, alive transmitter whose downlink sits inside one of the
+        station's antenna ranges, on a satellite SatNOGS lists as in orbit.
+        Frequency violators stay in: the antenna hears them even when SatNOGS
+        will not book them. Everything comes from the planner's cache, so this
+        costs a request only when that cache has expired; the answer is kept
+        for RECEIVABLE_TTL_S on top of that.
+        """
+        now = time.monotonic()
+        if self._receivable and now - self._receivable_at < RECEIVABLE_TTL_S:
+            return self._receivable
+        async with self._receivable_lock:
+            if self._receivable and time.monotonic() - self._receivable_at < RECEIVABLE_TTL_S:
+                return self._receivable
+            self._receivable = await asyncio.to_thread(self._receivable_sync)
+            self._receivable_at = time.monotonic()
+            return self._receivable
+
+    def _receivable_sync(self) -> dict:
+        cache = Cache(self.cache_dir, offline=self.s.offline)
+        auto_settings = self._build_autoscheduler_settings(0.0)
+        db = DbClient(auto_settings, cache)
+        network = NetworkClient(auto_settings, cache)
+
+        station = network.get_station(self._effective_station_id())
+        in_orbit = db.satellites_in_orbit(skip_frequency_violators=False)
+        satellites: dict[str, list[str]] = {}
+        for norad, transmitters in db.transmitters_for_station(station.segments).items():
+            if norad not in in_orbit:
+                continue
+            satellites[str(norad)] = sorted({
+                f"{tx.downlink_hz / 1e6:.3f} MHz {tx.mode}".strip() for tx in transmitters
+            })
+        return {
+            "station_id": station.id,
+            "station_name": station.name,
+            "segments_mhz": [
+                [round(low / 1e6, 3), round(high / 1e6, 3)] for low, high in station.segments
+            ],
+            "count": len(satellites),
+            "satellites": satellites,
         }
 
     async def save_priorities(self, entries: list[dict]) -> None:

@@ -6,8 +6,18 @@ IP in their firewall. So the rule here is absolute — never hit the network if
 the cache is younger than GS_TLE_TTL_S (7200 s), and treat any non-200 as
 terminal rather than retrying.
 
-SatNOGS DB is the fallback source, and is also the better source for amateur
-satellites specifically, since it carries transmitter metadata.
+SatNOGS DB is the second source, fetched on every refresh alongside Celestrak.
+Celestrak's amateur group is about a hundred objects; SatNOGS DB has elements
+for every satellite it lists in orbit (about 1,700), which is the catalogue the
+planner books from. Without it, a satellite the priority list or the station
+calendar holds - OrigamiSat-2, HADES-SA, PEARL-1A - had no orbit here at all.
+The SatNOGS list is read through the planner's own disk cache (same file, same
+2 h TTL), so the two never download it twice.
+
+Where both sources have a satellite, the newer element set wins, as in
+SattrackSlop's live-TLE chain: SatNOGS relays Space-Track and is often hours
+fresher than Celestrak. The Celestrak name is kept where there is one, so the
+selector does not rename satellites people already know.
 """
 
 from __future__ import annotations
@@ -18,13 +28,23 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 import httpx
+from sgp4.api import Satrec, jday
 
 from ..config import Settings
 from ..schemas import TleInfo
+from ..vendor.autoscheduler.cache import Cache
+from ..vendor.autoscheduler.config import Settings as AutoSettings
+from ..vendor.autoscheduler.db_client import DbClient
 
 log = logging.getLogger(__name__)
 
 CELESTRAK_GROUP_URL = "https://celestrak.org/NORAD/elements/gp.php"
+# SatNOGS keeps the last element set of objects Space-Track no longer updates,
+# some of them years old (checked 2026-12-20: 28 of 1,697 sets failed SGP4,
+# among them sets 700 to 1,000 days old). A month-old set already puts a low
+# orbit hundreds of kilometres off, so older sets are left out, and so is any
+# set SGP4 cannot propagate to the present (decayed, or broken elements).
+SATNOGS_MAX_AGE_D = 30
 USER_AGENT = "knacksat2-ground-station-dashboard/0.1 (+github.com/Viewzaza)"
 
 
@@ -100,15 +120,31 @@ class TleStore:
                 log.info("GS_OFFLINE=1 — serving cached TLEs only")
                 return False
 
-            fetched = await self._fetch_celestrak_group()
-            if not fetched:
-                fetched = await self._fetch_satnogs_pinned()
+            celestrak = await self._fetch_celestrak_group()
+            satnogs = await self._fetch_satnogs_catalogue()
+            if not celestrak and not satnogs:
+                satnogs = await self._fetch_satnogs_pinned()
 
-            if fetched:
-                self._sats.update(fetched)
+            if celestrak or satnogs:
+                for norad, entry in celestrak.items():
+                    self._sats[norad] = entry
+                taken = 0
+                for norad, entry in satnogs.items():
+                    current = self._sats.get(norad)
+                    if current is None:
+                        self._sats[norad] = entry
+                        taken += 1
+                    elif _newer(entry, current):
+                        self._sats[norad] = {**entry, "name": current.get("name") or entry["name"]}
+                        taken += 1
+                self._source = " + ".join(
+                    name for name, got in ((f"celestrak:{self.s.celestrak_group}", celestrak),
+                                           ("satnogs-db", satnogs)) if got
+                )
                 self._fetched_at = datetime.now(timezone.utc)
                 self._save_cache()
-                log.info("TLE refresh: %d satellites from %s", len(fetched), self._source)
+                log.info("TLE refresh: %d from Celestrak, %d from SatNOGS DB (%d used), %d in all",
+                         len(celestrak), len(satnogs), taken, len(self._sats))
                 return True
 
             log.warning("TLE refresh failed; continuing on cache (age %.0fs)",
@@ -127,11 +163,61 @@ class TleStore:
                 log.error("Celestrak returned %s — not retrying: %s",
                           resp.status_code, resp.text[:200])
                 return {}
-            self._source = f"celestrak:{self.s.celestrak_group}"
-            return _parse_3le(resp.text)
+            source = f"celestrak:{self.s.celestrak_group}"
+            return {n: {**e, "source": source} for n, e in _parse_3le(resp.text).items()}
         except httpx.HTTPError as exc:
             log.error("Celestrak unreachable: %s", exc)
             return {}
+
+    async def _fetch_satnogs_catalogue(self) -> dict[int, dict]:
+        """Every SatNOGS DB satellite in orbit that has elements."""
+        try:
+            return await asyncio.to_thread(self._satnogs_catalogue_sync)
+        except Exception as exc:
+            log.error("SatNOGS DB catalogue unavailable: %s", exc)
+            return {}
+
+    def _satnogs_catalogue_sync(self) -> dict[int, dict]:
+        auto = AutoSettings(
+            db_token=self.s.satnogs_db_token,
+            cache_dir=self.s.satnogs_cache_dir,
+            db_base_url=self.s.satnogs_db,
+            offline=self.s.offline,
+        )
+        db = DbClient(auto, Cache(self.s.satnogs_cache_dir, offline=self.s.offline))
+        tles = db.tles()
+        try:
+            # Re-entered objects keep old elements that propagate to nonsense.
+            in_orbit = db.satellites_in_orbit(skip_frequency_violators=False)
+        except Exception as exc:
+            log.warning("SatNOGS satellite list unavailable, keeping every TLE: %s", exc)
+            in_orbit = None
+        now = datetime.now(timezone.utc)
+        jd, fr = jday(now.year, now.month, now.day, now.hour, now.minute,
+                      now.second + now.microsecond / 1e6)
+        out: dict[int, dict] = {}
+        dropped = 0
+        for norad, tle in tles.items():
+            if in_orbit is not None and norad not in in_orbit:
+                continue
+            epoch = parse_tle_epoch(tle.line1)
+            if epoch is None or (now - epoch).days > SATNOGS_MAX_AGE_D:
+                dropped += 1
+                continue
+            try:
+                error, _, _ = Satrec.twoline2rv(tle.line1, tle.line2).sgp4(jd, fr)
+            except Exception:
+                error = -1
+            if error:
+                dropped += 1
+                continue
+            name = ((in_orbit or {}).get(norad) or {}).get("name") or tle.name
+            out[norad] = {"name": name, "tle1": tle.line1, "tle2": tle.line2,
+                          "source": "satnogs-db"}
+        if dropped:
+            log.info("SatNOGS DB: left out %d element sets older than %d days or "
+                     "failing SGP4", dropped, SATNOGS_MAX_AGE_D)
+        return out
 
     async def _fetch_satnogs_pinned(self) -> dict[int, dict]:
         """Fallback: fetch only the pinned satellites from SatNOGS DB."""
@@ -153,12 +239,11 @@ class TleStore:
                             "name": entry["tle0"].removeprefix("0 ").strip(),
                             "tle1": entry["tle1"],
                             "tle2": entry["tle2"],
+                            "source": "satnogs-db",
                         }
         except httpx.HTTPError as exc:
             log.error("SatNOGS DB unreachable: %s", exc)
             return {}
-        if out:
-            self._source = "satnogs-db"
         return out
 
     # --- access ------------------------------------------------------------
@@ -181,7 +266,7 @@ class TleStore:
             name=entry.get("name", ""),
             tle1=entry["tle1"],
             tle2=entry["tle2"],
-            source=self._source,
+            source=entry.get("source") or self._source,
             fetched_at=self._fetched_at or datetime.now(timezone.utc),
             epoch=epoch,
             age_days=round(age_days, 2),
@@ -201,6 +286,14 @@ class TleStore:
 
     def __len__(self) -> int:
         return len(self._sats)
+
+
+def _newer(candidate: dict, current: dict) -> bool:
+    """Is candidate's element set newer than current's? Unknown epochs lose."""
+    a, b = parse_tle_epoch(candidate["tle1"]), parse_tle_epoch(current["tle1"])
+    if a is None:
+        return False
+    return b is None or a > b
 
 
 def _parse_3le(text: str) -> dict[int, dict]:
